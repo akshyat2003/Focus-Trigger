@@ -16,7 +16,7 @@
 // Select interface after physical jumper (SEL0/SEL1) inspection:
 // 1 = I2C, 2 = SPI, 3 = HSU_UART
 #ifndef NFC_INTERFACE_MODE
-#define NFC_INTERFACE_MODE 0
+#define NFC_INTERFACE_MODE 2
 #endif
 
 // Unverified placeholders (-1). Replace ONLY after physical board inspection.
@@ -25,10 +25,10 @@ constexpr int PIN_UNVERIFIED = -1;
 struct HardwarePinMap {
     int sda = PIN_UNVERIFIED;
     int scl = PIN_UNVERIFIED;
-    int sck = PIN_UNVERIFIED;
-    int miso = PIN_UNVERIFIED;
-    int mosi = PIN_UNVERIFIED;
-    int ss = PIN_UNVERIFIED;
+    int sck = 18;
+    int miso = 19;
+    int mosi = 23;
+    int ss = 5;
     int irq = PIN_UNVERIFIED;
     int rst = PIN_UNVERIFIED;
     int uart_rx = PIN_UNVERIFIED;

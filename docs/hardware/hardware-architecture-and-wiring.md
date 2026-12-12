@@ -53,14 +53,15 @@ Each PN532-class breakout typically exposes a 2-bit jumper/DIP switch (`SEL0` / 
 | `IRQ` (optional) | Configurable `PIN_NFC_IRQ` | Reduces polling overhead |
 | `RSTPDN` / `RST` (optional) | Configurable `PIN_NFC_RST` | Hardware reset recovery |
 
-### Option B — SPI (Preferred for noisy environments or longer internal runs)
+### Option B — SPI (Selected & Wired by System Owner)
 | PN532 Pin | ESP32 Connection | Notes |
 |---|---|---|
-| `VCC` / `GND` | Regulated rail & `GND` | 3.3 V logic required |
-| `SCK` | Configurable `PIN_NFC_SCK` | Hardware SPI bus |
-| `MISO` | Configurable `PIN_NFC_MISO` | Hardware SPI bus |
-| `MOSI` | Configurable `PIN_NFC_MOSI` | Hardware SPI bus |
-| `SS` / `CS` | Configurable `PIN_NFC_SS` | Chip select |
+| `VCC` | `3V3` (`+3`) | Regulated 3.3 V rail |
+| `GND` | `GND` | Common ground |
+| `SCK` | `GPIO18` | Hardware VSPI clock |
+| `MISO` | `GPIO19` | Hardware VSPI MISO |
+| `MOSI` | `GPIO23` | Hardware VSPI MOSI |
+| `SS` / `CS` | `GPIO5` | Hardware VSPI Chip Select |
 
 ### Option C — HSU (High-Speed UART)
 | PN532 Pin | ESP32 Connection | Notes |
