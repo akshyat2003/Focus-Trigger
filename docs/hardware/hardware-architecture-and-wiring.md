@@ -53,15 +53,22 @@ Each PN532-class breakout typically exposes a 2-bit jumper/DIP switch (`SEL0` / 
 | `IRQ` (optional) | Configurable `PIN_NFC_IRQ` | Reduces polling overhead |
 | `RSTPDN` / `RST` (optional) | Configurable `PIN_NFC_RST` | Hardware reset recovery |
 
-### Option B — SPI (Selected & Wired by System Owner)
+### Option B — SPI (Selected by System Owner)
 | PN532 Pin | ESP32 Connection | Notes |
 |---|---|---|
-| `VCC` | `3V3` (`+3`) | Regulated 3.3 V rail |
+| `VCC` | `3V3` (+3.3 V) | Confirm PN532 breakout operates cleanly on 3.3 V rail |
 | `GND` | `GND` | Common ground |
-| `SCK` | `GPIO18` | Hardware VSPI clock |
-| `MISO` | `GPIO19` | Hardware VSPI MISO |
-| `MOSI` | `GPIO23` | Hardware VSPI MOSI |
-| `SS` / `CS` | `GPIO5` | Hardware VSPI Chip Select |
+| `SCK` | `GPIO 18` | ESP32 VSPI SCK |
+| `MISO` | `GPIO 19` | ESP32 VSPI MISO |
+| `MOSI` | `GPIO 23` | ESP32 VSPI MOSI |
+| `SS` / `CS` | `GPIO 5` | ESP32 VSPI CS |
+
+### Confirmed Feedback Connections (Common GND / Active-High)
+| Component | ESP32 Connection | Notes |
+|---|---|---|
+| **Green LED** | `GPIO 25` (+ 220 Ω–330 Ω resistor to `GND`) | Active-high; lights on tap success |
+| **Red LED** | `GPIO 26` (+ 220 Ω–330 Ω resistor to `GND`) | Active-high; lights on tap failure |
+| **Buzzer** | `GPIO 27` (to `GND`) | 1 beep on success, 2 beeps on failure |
 
 ### Option C — HSU (High-Speed UART)
 | PN532 Pin | ESP32 Connection | Notes |

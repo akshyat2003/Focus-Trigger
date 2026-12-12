@@ -19,7 +19,7 @@
 #define NFC_INTERFACE_MODE 2
 #endif
 
-// Unverified placeholders (-1). Replace ONLY after physical board inspection.
+// Unverified placeholders (-1).
 constexpr int PIN_UNVERIFIED = -1;
 
 struct HardwarePinMap {
@@ -33,9 +33,9 @@ struct HardwarePinMap {
     int rst = PIN_UNVERIFIED;
     int uart_rx = PIN_UNVERIFIED;
     int uart_tx = PIN_UNVERIFIED;
-    int led_green = PIN_UNVERIFIED;
-    int led_red = PIN_UNVERIFIED;
-    int buzzer = PIN_UNVERIFIED;
+    int led_green = 25;
+    int led_red = 26;
+    int buzzer = 27;
 };
 
 #ifndef LED_ACTIVE_HIGH
