@@ -25,3 +25,16 @@ jobs:
             echo "Forbidden secret or database file tracked in Git"
             exit 1
           fi
+
+  firmware-native-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install PlatformIO and run native firmware tests
+        run: |
+          pip install platformio
+          cd firmware/esp32-reader
+          pio test -e native
