@@ -1,0 +1,27 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  repo-hygiene:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify required baseline files
+        run: |
+          test -f README.md
+          test -f .gitignore
+          test -f .editorconfig
+          test -f docs/audit/initial-repository-audit.md
+          test -f docs/PRD_v1.2_proposed.md
+          test -f docs/adr/ADR-001-deferred-hardware-and-device-testing.md
+      - name: Check for forbidden secret/database files
+        run: |
+          if git ls-files | grep -E '\.(env|pem|key|crt|p12|pfx|db|sqlite|sqlite3)$'; then
+            echo "Forbidden secret or database file tracked in Git"
+            exit 1
+          fi
