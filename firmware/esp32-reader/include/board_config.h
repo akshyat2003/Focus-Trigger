@@ -33,7 +33,18 @@ struct HardwarePinMap {
     int rst = PIN_UNVERIFIED;
     int uart_rx = PIN_UNVERIFIED;
     int uart_tx = PIN_UNVERIFIED;
+    int led_green = PIN_UNVERIFIED;
+    int led_red = PIN_UNVERIFIED;
+    int buzzer = PIN_UNVERIFIED;
 };
+
+#ifndef LED_ACTIVE_HIGH
+#define LED_ACTIVE_HIGH 1
+#endif
+
+#ifndef BUZZER_IS_PASSIVE
+#define BUZZER_IS_PASSIVE 0
+#endif
 
 #if HARDWARE_PINS_VERIFIED == 1 && NFC_INTERFACE_MODE == 0
 #error "NFC_INTERFACE_MODE must be set (1=I2C, 2=SPI, 3=HSU) when HARDWARE_PINS_VERIFIED=1."

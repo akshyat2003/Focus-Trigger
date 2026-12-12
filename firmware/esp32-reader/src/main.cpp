@@ -10,6 +10,7 @@
 
 #include "board_config.h"
 #include "event_logic.h"
+#include "feedback.h"
 
 /**
  * Runtime configuration should be provisioned via LittleFS/Preferences or build-time
@@ -27,7 +28,35 @@ const char* READER_TOKEN = "";
 const char* LOCAL_CA_CERT_PEM = "";
 
 focustag::ReaderEventLogic g_logic(READER_ID, DEBOUNCE_WINDOW_MS, 256);
+focustag::FeedbackController g_feedback;
+HardwarePinMap g_pins;
 uint64_t g_last_heartbeat_ms = 0;
+
+void apply_feedback_outputs(const focustag::FeedbackOutputState& st) {
+#if HARDWARE_PINS_VERIFIED == 1
+    int on_level = LED_ACTIVE_HIGH ? HIGH : LOW;
+    int off_level = LED_ACTIVE_HIGH ? LOW : HIGH;
+    if (g_pins.led_green != PIN_UNVERIFIED) {
+        digitalWrite(g_pins.led_green, st.green_led_on ? on_level : off_level);
+    }
+    if (g_pins.led_red != PIN_UNVERIFIED) {
+        digitalWrite(g_pins.led_red, st.red_led_on ? on_level : off_level);
+    }
+    if (g_pins.buzzer != PIN_UNVERIFIED) {
+#if BUZZER_IS_PASSIVE == 1
+        if (st.buzzer_on) {
+            tone(g_pins.buzzer, 2700);
+        } else {
+            noTone(g_pins.buzzer);
+        }
+#else
+        digitalWrite(g_pins.buzzer, st.buzzer_on ? HIGH : LOW);
+#endif
+    }
+#else
+    (void)st;
+#endif
+}
 
 std::string sha256_hex(const uint8_t* data, size_t len) {
     uint8_t digest[32];
@@ -102,13 +131,21 @@ void setup() {
     Serial.begin(115200);
     LittleFS.begin(true);
 
-#if HARDWARE_PINS_VERIFIED == 0
-    Serial.println("[WARN] HARDWARE_PINS_VERIFIED=0: NFC bus disabled until post-build physical inspection.");
+#if HARDWARE_PINS_VERIFIED == 1
+    if (g_pins.led_green != PIN_UNVERIFIED) pinMode(g_pins.led_green, OUTPUT);
+    if (g_pins.led_red != PIN_UNVERIFIED) pinMode(g_pins.led_red, OUTPUT);
+    if (g_pins.buzzer != PIN_UNVERIFIED) pinMode(g_pins.buzzer, OUTPUT);
+    apply_feedback_outputs({});
+#else
+    Serial.println("[WARN] HARDWARE_PINS_VERIFIED=0: NFC bus & LED/buzzer pins disabled until post-build inspection.");
 #endif
 }
 
 void loop() {
     uint64_t now_ms = millis();
+
+    g_feedback.update(now_ms);
+    apply_feedback_outputs(g_feedback.state());
 
     if (now_ms - g_last_heartbeat_ms >= HEARTBEAT_INTERVAL_MS) {
         g_last_heartbeat_ms = now_ms;
@@ -118,7 +155,9 @@ void loop() {
     flush_offline_queue();
 
     // NFC polling hook: enabled once HARDWARE_PINS_VERIFIED == 1 and board_config.h is populated.
-    delay(50);
+    // On live tap HTTP 2xx -> g_feedback.trigger_success(now_ms) (Green LED + 1 beep).
+    // On tap rejection/failure -> g_feedback.trigger_failure(now_ms) (Red LED + 2 beeps).
+    delay(20);
 }
 
 #endif

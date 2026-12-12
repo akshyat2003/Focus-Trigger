@@ -4,6 +4,7 @@
 **Target Inventory:**
 - 2× ESP32 development boards (Zone A & Zone B readers)
 - 2× NFC modules (described as PN532; exact IC, breakout revision, voltage, and interface jumpers to be verified post-build)
+- 2× Buzzer + Red/Green LED feedback indicators (1 set per reader: 1 beep + Green LED on tap success; 2 beeps + Red LED on tap failure)
 - 1× Raspberry Pi 3B+ (local edge authority)
 - NFC cards/tags (technology—UID-only vs. cryptographic—to be verified post-build; UID-only is treated as prototype-grade/cloneable)
 
@@ -18,7 +19,7 @@
 [PN532-class NFC Module]  ◄── Dedicated 3.3V or 5V (per verified breakout spec; NEVER ESP32 GPIO)
        │  I2C / SPI / HSU UART (per verified module jumper & logic level)
        ▼
-[ESP32 Reader Node (Zone A / Zone B)]
+[ESP32 Reader Node (Zone A / Zone B)] ──► [Green LED + Red LED + Buzzer] (via resistors / driver)
        │  2.4 GHz Private Wi-Fi LAN (HTTPS/TLS + per-reader revocable credential)
        ▼
 [Private Router / AP]  ◄── Ethernet (recommended)
@@ -70,7 +71,15 @@ Each PN532-class breakout typically exposes a 2-bit jumper/DIP switch (`SEL0` / 
 
 ---
 
-## 4. Raspberry Pi 3B+ Hardware Connections
+## 4. Local Visual & Acoustic Feedback (Red/Green LED + Buzzer)
+
+| Component | ESP32 Connection | Electrical & Behavior Notes |
+|---|---|---|
+| **Green LED** | Configurable `PIN_LED_GREEN` + 220 Ω–330 Ω series resistor to `GND` | Active-high (or active-low if common-anode module). Lights on **tap success** (Pi accepted event). |
+| **Red LED** | Configurable `PIN_LED_RED` + 220 Ω–330 Ω series resistor to `GND` | Active-high (or active-low if common-anode module). Lights on **tap failure** (Pi rejected event, invalid/revoked card, or failed submission). |
+| **Buzzer** | Configurable `PIN_BUZZER` (direct GPIO only if ≤ 12 mA active module; otherwise NPN transistor / MOSFET driver) | **1 beep** on tap success; **2 beeps** on tap failure. Supports active (DC) or passive (PWM tone) buzzer via `BUZZER_IS_PASSIVE` flag. |
+
+## 5. Raspberry Pi 3B+ Hardware Connections
 - **Network:** Wired 100BASE-TX Ethernet to the private LAN router/AP (preferred over Wi-Fi for deterministic latency and reliability).
 - **Power:** Official/certified 5 V 2.5 A (minimum) micro-USB power supply to prevent undervoltage throttling.
 - **Storage:** High-endurance MicroSD card (32 GB+ Class 10 / A1/A2) for Raspberry Pi OS, SQLite WAL database, and local backups.
@@ -78,11 +87,12 @@ Each PN532-class breakout typically exposes a 2-bit jumper/DIP switch (`SEL0` / 
 
 ---
 
-## 5. Post-Build Physical Verification Checklist (Deferred per ADR-001)
+## 6. Post-Build Physical Verification Checklist (Deferred per ADR-001)
 Before powering or flashing production readers in the post-build stage:
 - [ ] Photograph front and back of both NFC modules.
 - [ ] Record exact IC marking, PCB silkscreen revision, and seller/manufacturer datasheet.
 - [ ] Record `SEL0`/`SEL1` interface jumper positions and measure `VCC`/logic voltage.
 - [ ] Record exact ESP32 board model and pin labels; populate `firmware/esp32-reader/include/board_config.h` and set `HARDWARE_PINS_VERIFIED=1`.
+- [ ] Verify buzzer type (active vs. passive) and current draw; verify Red/Green LED polarity (common cathode vs. common anode) and series resistor values.
 - [ ] Identify NFC card/tag type (e.g., MIFARE Classic / Ultralight / DESFire / NTAG) and confirm UID-only vs. cryptographic support.
-- [ ] Run single-reader bench test (card read, debounce, dedupe, TLS handshake, offline queue replay).
+- [ ] Run single-reader bench test (card read, debounce, dedupe, TLS handshake, offline queue replay, and Green/1-beep vs. Red/2-beep feedback).

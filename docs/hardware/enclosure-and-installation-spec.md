@@ -4,7 +4,7 @@
 
 ## 1. Mechanical & RF Requirements
 - **Material:** Non-metal, indoor-rated enclosure (e.g., PETG, ABS, or PLA+); **never place metal between the PN532 PCB antenna and the student's NFC card**.
-- **Front Panel:** Flat front face with the NFC antenna mounted parallel and as close as possible to the inner front surface (ideally ≤ 3 mm wall thickness) to maximize read reliability.
+- **Front Panel:** Flat front face with the NFC antenna mounted parallel and as close as possible to the inner front surface (ideally ≤ 3 mm wall thickness) to maximize read reliability. Include a diffused light-pipe/window for the **Green/Red status LEDs** and a small acoustic aperture for the **buzzer**.
 - **Ventilation:** Passive ventilation slots on side/bottom walls for ESP32 heat dissipation; avoid top slots if mounted near doorways/condensation.
 - **Ports (Bottom Face):** Cutouts for power/USB-C (or barrel jack, per verified ESP32 board), debug access, and cable strain relief.
 - **Gasket & Mounting:** Perimeter gasket provision for dust protection and a detachable clip-on wall-mounting bracket for easy maintenance/replacement.
