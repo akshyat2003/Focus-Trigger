@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Trust ONLY the site's private CA for all connections; no cleartext.
+     The Pi certificate must include its LAN IP / hostname as a SAN. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="@raw/focustag_ca" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

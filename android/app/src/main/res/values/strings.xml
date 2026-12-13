@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">FocusTag</string>
+    <string name="accessibility_service_description">FocusTag uses Accessibility to enforce your institution\'s room app policy after you tap your card at a room reader. While you are checked in it watches app opens, closes apps the room does not allow, blocks uninstall and settings screens for FocusTag, and closes notification reply sheets. It does nothing when you are not checked in to a room.</string>
+    <string name="notification_listener_description">FocusTag clears message notifications while you are checked in to a room so you cannot reply from the shade.</string>
+</resources>

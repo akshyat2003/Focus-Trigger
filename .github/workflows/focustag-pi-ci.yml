@@ -1,0 +1,145 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Hub backend (pytest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - run: pip install -r requirements.txt
+      - name: Tests (zone engine, enforcement, cloud sync)
+        run: python -m pytest -q
+
+  dashboard:
+    name: Dashboard (${{ matrix.mode }} build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Served by the hub on campus: talks to /api, never loads Supabase.
+          - mode: hub
+            supabase_url: ""
+            supabase_key: ""
+          # Hosted on Vercel: reads the Supabase copy. Placeholder values; the
+          # real ones are Vercel project settings.
+          - mode: cloud
+            supabase_url: https://ci-placeholder.supabase.co
+            supabase_key: sb_publishable_ci_placeholder
+    defaults:
+      run:
+        working-directory: dashboard
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: dashboard/package-lock.json
+      - run: npm ci
+      - name: Typecheck and build
+        run: npm run build
+        env:
+          VITE_SUPABASE_URL: ${{ matrix.supabase_url }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ matrix.supabase_key }}
+      - name: Check the build is in ${{ matrix.mode }} mode
+        run: |
+          if [ "${{ matrix.mode }}" = cloud ]; then
+            grep -rq "ci-placeholder.supabase.co" dist/assets || { echo "cloud build lacks the Supabase URL"; exit 1; }
+          else
+            # The Supabase client must stay in a lazily loaded chunk, out of the entry bundle.
+            ! grep -q "supabase.co" dist/assets/index-*.js || { echo "hub entry bundle contains the Supabase client"; exit 1; }
+          fi
+      - if: matrix.mode == 'hub'
+        uses: actions/upload-artifact@v7
+        with:
+          name: dashboard-dist-for-hub
+          path: dashboard/dist
+          retention-days: 14
+
+  android:
+    name: Android app (unit tests + debug APK)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      # The real site CA lives only on the Pi (git-ignored). CI bundles a
+      # throwaway one so the app compiles; this APK can't talk to a real hub.
+      - name: Throwaway site CA
+        run: |
+          pip install cryptography
+          python tools/gen_site_ca.py --out "$RUNNER_TEMP/ci-ca" --dns focustag-edge.local
+          mkdir -p android/app/src/main/res/raw
+          cp "$RUNNER_TEMP/ci-ca/ca.pem" android/app/src/main/res/raw/focustag_ca.pem
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Unit tests and debug build
+        working-directory: android
+        run: ./gradlew --no-daemon testDebugUnitTest assembleDebug
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-test-reports
+          path: android/app/build/reports/tests
+          if-no-files-found: ignore
+          retention-days: 14
+      - uses: actions/upload-artifact@v7
+        with:
+          name: focustag-debug-apk-ci-ca
+          path: android/app/build/outputs/apk/debug/*.apk
+          retention-days: 14
+
+  supabase:
+    name: Supabase schema + row level security
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Start a local Supabase database
+        run: |
+          npx -y supabase@3.6.0 init --force   # CI-only config; the repo keeps just migrations
+          npx -y supabase@3.6.0 db start
+      - name: Apply migrations
+        run: |
+          DB=$(docker ps --filter "name=supabase_db_" --format '{{.Names}}' | head -1)
+          echo "DB=$DB" >> "$GITHUB_ENV"
+          applied=$(docker exec "$DB" psql -U postgres -tAc "select to_regclass('public.hub_requests') is not null")
+          if [ "$applied" = "t" ]; then
+            echo "db start already applied supabase/migrations"
+          else
+            for f in supabase/migrations/*.sql; do
+              echo "applying $f"
+              docker exec -i "$DB" psql -U postgres -v ON_ERROR_STOP=1 -q < "$f"
+            done
+          fi
+      - name: Row level security check
+        run: docker exec -i "$DB" psql -U postgres -v ON_ERROR_STOP=1 < supabase/tests/rls_check.sql
