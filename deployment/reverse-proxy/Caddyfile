@@ -21,6 +21,7 @@ http://:80 {
         Referrer-Policy "no-referrer"
         Permissions-Policy "geolocation=(self), camera=(), microphone=()"
         Strict-Transport-Security "max-age=31536000"
+        Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' wss://hub.focustriggerautomation.com:8443; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
     }
 
     request_body {

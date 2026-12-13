@@ -178,6 +178,46 @@ def send_iothub_telemetry(conn_str: str, payload: dict[str, Any]) -> None:
         client.shutdown()
 
 
+def send_iothub_telemetry_x509(
+    hostname: str,
+    device_id: str,
+    cert_file: Path,
+    key_file: Path,
+    payload: dict[str, Any],
+) -> None:
+    from azure.iot.device import IoTHubDeviceClient, Message, X509
+
+    x509 = X509(cert_file=str(cert_file), key_file=str(key_file))
+    client = IoTHubDeviceClient.create_from_x509_certificate(
+        hostname=hostname,
+        device_id=device_id,
+        x509=x509,
+    )
+    client.connect()
+    try:
+        msg = Message(json.dumps(payload), content_encoding="utf-8", content_type="application/json")
+        client.send_message(msg)
+    finally:
+        client.shutdown()
+
+
+def dispatch_iothub_telemetry(cfg: Any, payload: dict[str, Any]) -> bool:
+    """Send telemetry via X.509 mTLS when configured, otherwise fall back to SAS connection string."""
+    cert_path = Path(cfg.get("AZURE_IOTHUB_CERT_FILE", "")) if cfg.get("AZURE_IOTHUB_CERT_FILE") else None
+    key_path = Path(cfg.get("AZURE_IOTHUB_KEY_FILE", "")) if cfg.get("AZURE_IOTHUB_KEY_FILE") else None
+    hostname = cfg.get("AZURE_IOTHUB_HOSTNAME", "")
+    device_id = cfg.get("AZURE_IOTHUB_DEVICE_ID", "")
+    if hostname and device_id and cert_path and key_path and cert_path.is_file() and key_path.is_file():
+        send_iothub_telemetry_x509(hostname, device_id, cert_path, key_path, payload)
+        return True
+
+    iothub_cs = cfg.get("AZURE_IOTHUB_DEVICE_CONNECTION_STRING", "")
+    if iothub_cs and "REPLACE_ME" not in iothub_cs:
+        send_iothub_telemetry(iothub_cs, payload)
+        return True
+    return False
+
+
 def upload_blob_backup(storage_conn_str: str, container: str, file_path: Path) -> None:
     from azure.storage.blob import BlobServiceClient
 
@@ -201,8 +241,7 @@ def run_once(env: dict[str, str] | None = None) -> dict[str, Any]:
     telemetry = collect_minimized_telemetry(db_path)
     result: dict[str, Any] = {"telemetry_sent": False, "backup_uploaded": False, "snapshot_uploaded": False}
 
-    if iothub_cs and "REPLACE_ME" not in iothub_cs:
-        send_iothub_telemetry(iothub_cs, telemetry)
+    if dispatch_iothub_telemetry(cfg, telemetry):
         result["telemetry_sent"] = True
 
     if db_path.exists():
@@ -229,9 +268,7 @@ def main() -> None:
         now = time.monotonic()
         try:
             db_path = Path(os.environ.get("FOCUSTAG_DB_PATH", "/var/lib/focustag/focustag.db"))
-            iothub_cs = os.environ.get("AZURE_IOTHUB_DEVICE_CONNECTION_STRING", "")
-            if iothub_cs and "REPLACE_ME" not in iothub_cs:
-                send_iothub_telemetry(iothub_cs, collect_minimized_telemetry(db_path))
+            dispatch_iothub_telemetry(os.environ, collect_minimized_telemetry(db_path))
 
             storage_cs = os.environ.get("AZURE_STORAGE_CONNECTION_STRING", "")
             full_sync = os.environ.get("AZURE_FULL_SNAPSHOT_SYNC", "false").strip().lower() in {"1", "true", "yes"}

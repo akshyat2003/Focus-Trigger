@@ -3,7 +3,14 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from azure_sync_worker import collect_full_snapshot, collect_minimized_telemetry, create_verified_backup
+from unittest.mock import patch
+
+from azure_sync_worker import (
+    collect_full_snapshot,
+    collect_minimized_telemetry,
+    create_verified_backup,
+    dispatch_iothub_telemetry,
+)
 
 
 class AzureSyncWorkerTests(unittest.TestCase):
@@ -59,6 +66,27 @@ class AzureSyncWorkerTests(unittest.TestCase):
             self.assertEqual(len(snap["tables"]["students"]), 1)
             self.assertEqual(snap["tables"]["students"][0]["display_name"], "Asha Rao")
             self.assertNotIn("secret_hash", snap["tables"]["readers"][0])
+
+    def test_dispatch_iothub_telemetry_prefers_x509_mtls(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cert = Path(tmp) / "gw.pem"
+            key = Path(tmp) / "gw.key"
+            cert.write_text("CERT")
+            key.write_text("KEY")
+            cfg = {
+                "AZURE_IOTHUB_HOSTNAME": "focustag-iothub-pilot-lavbb6.azure-devices.net",
+                "AZURE_IOTHUB_DEVICE_ID": "pi-gateway-01",
+                "AZURE_IOTHUB_CERT_FILE": str(cert),
+                "AZURE_IOTHUB_KEY_FILE": str(key),
+                "AZURE_IOTHUB_DEVICE_CONNECTION_STRING": "HostName=x;DeviceId=y;SharedAccessKey=z",
+            }
+            with patch("azure_sync_worker.send_iothub_telemetry_x509") as m_x509, patch(
+                "azure_sync_worker.send_iothub_telemetry"
+            ) as m_sas:
+                sent = dispatch_iothub_telemetry(cfg, {"event_id": "tel-1"})
+                self.assertTrue(sent)
+                m_x509.assert_called_once()
+                m_sas.assert_not_called()
 
 
 if __name__ == "__main__":

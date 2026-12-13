@@ -84,3 +84,18 @@ def test_sqli_payloads_safely_rejected_without_error_leakage(env):
     events = c.get("/api/v1/admin/events", params={"q": "'; DROP TABLE tap_events; --"})
     assert events.status_code == 200
     assert "items" in events.json()
+
+
+def test_login_rate_limiting_blocks_bruteforce(env):
+    from app.api.admin import clear_login_rate_limits
+
+    clear_login_rate_limits()
+    c = env["client"]
+    for _ in range(10):
+        r = _login(c, "brute-user", "wrong-pass")
+        assert r.status_code == 401
+    blocked = _login(c, "brute-user", "wrong-pass")
+    assert blocked.status_code == 429
+    assert blocked.json()["code"] == "RATE_LIMITED"
+    assert blocked.headers.get("Retry-After") == "60"
+    clear_login_rate_limits()

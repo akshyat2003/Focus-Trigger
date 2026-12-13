@@ -4,6 +4,8 @@ from __future__ import annotations
 import csv
 import io
 import re
+import time
+from collections import defaultdict, deque
 from urllib.parse import quote
 from datetime import timedelta
 from typing import Any, Optional
@@ -57,18 +59,46 @@ _CODE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{1,63}$")
 
 
 # ================================================================= auth
+_LOGIN_WINDOW_S = 60.0
+_LOGIN_MAX_FAILURES = 10
+_LOGIN_FAILURES: dict[tuple[str, str], deque[float]] = defaultdict(deque)
+
+
+def _prune_failures(key: tuple[str, str], now: float) -> deque[float]:
+    q = _LOGIN_FAILURES[key]
+    while q and now - q[0] > _LOGIN_WINDOW_S:
+        q.popleft()
+    return q
+
+
+def clear_login_rate_limits() -> None:
+    _LOGIN_FAILURES.clear()
+
+
 class LoginIn(BaseModel):
     username: str
     password: str
 
 
 @router.post("/auth/login")
-def login(body: LoginIn, response: Response) -> dict[str, Any]:
+def login(body: LoginIn, request: Request, response: Response) -> dict[str, Any]:
+    client_ip = request.client.host if request.client else "unknown"
+    uname = body.username.strip()
+    rate_key = (client_ip, uname[:64])
+    now = time.monotonic()
+    if len(_prune_failures(rate_key, now)) >= _LOGIN_MAX_FAILURES:
+        raise HTTPException(
+            429,
+            {"code": "RATE_LIMITED", "message": "Too many failed login attempts. Try again shortly."},
+            headers={"Retry-After": str(int(_LOGIN_WINDOW_S))},
+        )
     with write_tx() as s:
-        u = s.scalars(select(AdminUser).where(AdminUser.username == body.username.strip())).first()
+        u = s.scalars(select(AdminUser).where(AdminUser.username == uname)).first()
         if u is None or not u.active or not security.verify_password(body.password, u.password_hash):
+            _prune_failures(rate_key, now).append(now)
             audit.record(s, audit.Actor("ADMIN", None, body.username[:64]), "LOGIN_FAILED")
             raise HTTPException(401, {"code": "LOGIN_FAILED", "message": "Invalid username or password"})
+        _LOGIN_FAILURES.pop(rate_key, None)
         token, sess = create_admin_session(s, u)
         u.last_login_at = utcnow()
         audit.record(s, audit.Actor("ADMIN", u.id, u.username), "LOGIN")
