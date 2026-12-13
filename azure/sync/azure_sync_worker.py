@@ -47,7 +47,7 @@ def collect_minimized_telemetry(db_path: Path) -> dict[str, Any]:
             payload["readers_total"] = cur.execute("SELECT COUNT(*) FROM readers").fetchone()[0]
         if "presence_sessions" in tables:
             payload["active_sessions"] = cur.execute(
-                "SELECT COUNT(*) FROM presence_sessions WHERE status = 'ACTIVE'"
+                "SELECT COUNT(*) FROM presence_sessions WHERE ended_at IS NULL"
             ).fetchone()[0]
     finally:
         conn.close()

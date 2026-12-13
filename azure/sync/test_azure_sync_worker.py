@@ -13,8 +13,8 @@ class AzureSyncWorkerTests(unittest.TestCase):
             conn = sqlite3.connect(db_path)
             conn.execute("CREATE TABLE readers (id TEXT PRIMARY KEY)")
             conn.execute("INSERT INTO readers (id) VALUES ('reader-a'), ('reader-b')")
-            conn.execute("CREATE TABLE presence_sessions (id TEXT PRIMARY KEY, status TEXT)")
-            conn.execute("INSERT INTO presence_sessions VALUES ('s1', 'ACTIVE'), ('s2', 'EXPIRED')")
+            conn.execute("CREATE TABLE presence_sessions (id TEXT PRIMARY KEY, ended_at TEXT)")
+            conn.execute("INSERT INTO presence_sessions VALUES ('s1', NULL), ('s2', '2026-12-13T00:00:00Z')")
             conn.commit()
             conn.close()
 
