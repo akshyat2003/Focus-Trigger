@@ -1,0 +1,29 @@
+# Production ESP-IDF Security Configuration Template for ESP32-D0WD-V3 (rev v3.1)
+# DO NOT apply to dev bench boards until Secure Boot signing key is backed up offline
+# and eFuse provisioning is approved (burning eFuses is irreversible).
+#
+# Target: Original ESP32 (NOT ESP32-S2 / S3 / C3)
+
+# --- Secure Boot V2 (requires ESP32 revision >= v3.0) ---
+CONFIG_SECURE_BOOT=y
+CONFIG_SECURE_BOOT_V2_ENABLED=y
+CONFIG_SECURE_BOOT_BUILD_SIGNED_BINARIES=y
+# Path to offline RSA-3072 signing key during release build:
+# CONFIG_SECURE_BOOT_SIGNING_KEY="secure_boot_signing_key.pem"
+
+# --- Flash Encryption (Release Mode) ---
+CONFIG_SECURE_FLASH_ENC_ENABLED=y
+CONFIG_SECURE_FLASH_ENCRYPTION_MODE_RELEASE=y
+CONFIG_SECURE_FLASH_UART_BOOTLOADER_ALLOW_ENC=n
+CONFIG_SECURE_FLASH_UART_BOOTLOADER_ALLOW_DEC=n
+CONFIG_SECURE_FLASH_UART_BOOTLOADER_ALLOW_CACHE=n
+
+# --- NVS Encryption for Wi-Fi & Reader Credentials ---
+CONFIG_NVS_ENCRYPTION=y
+
+# --- Anti-Rollback ---
+CONFIG_BOOTLOADER_APP_ANTI_ROLLBACK=y
+CONFIG_BOOTLOADER_EFUSE_SECURE_VERSION=1
+
+# --- Disable JTAG & Minimize Bootloader Logs ---
+CONFIG_BOOTLOADER_LOG_LEVEL_WARN=y
