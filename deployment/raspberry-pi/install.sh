@@ -13,11 +13,15 @@ id -u focustag >/dev/null 2>&1 || useradd --system --home "${DATA_DIR}" --shell 
 mkdir -p "${INSTALL_DIR}" "${DATA_DIR}/tls" "${DATA_DIR}/backups" "${ENV_DIR}"
 chown -R focustag:focustag "${DATA_DIR}"
 
-echo "[2/6] Setting up Python virtual environment..."
+echo "[2/6] Setting up Python virtual environment and dashboard dist..."
 python3 -m venv "${INSTALL_DIR}/.venv"
 "${INSTALL_DIR}/.venv/bin/pip" install --upgrade pip
 "${INSTALL_DIR}/.venv/bin/pip" install -r "${INSTALL_DIR}/backend/requirements.txt"
 "${INSTALL_DIR}/.venv/bin/pip" install -r "${INSTALL_DIR}/azure/sync/requirements.txt"
+
+if [ ! -d "${INSTALL_DIR}/dashboard/dist" ] && command -v npm >/dev/null 2>&1; then
+  (cd "${INSTALL_DIR}/dashboard" && npm ci && npm run build)
+fi
 
 echo "[3/6] Installing environment template (if missing)..."
 if [ ! -f "${ENV_DIR}/focustag.env" ]; then
