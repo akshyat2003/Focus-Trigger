@@ -42,13 +42,13 @@ void test_failure_triggers_red_led_and_double_beep() {
     TEST_ASSERT_TRUE(fc.state().red_led_on);
     TEST_ASSERT_FALSE(fc.state().buzzer_on);
 
-    // At t=2250 (250 ms): beep 2 -> buzzer ON, red ON
+    // At t=2250 (250 ms): blink gap -> red OFF, buzzer ON (beep 2)
     fc.update(2250);
-    TEST_ASSERT_TRUE(fc.state().red_led_on);
+    TEST_ASSERT_FALSE(fc.state().red_led_on);
     TEST_ASSERT_TRUE(fc.state().buzzer_on);
 
-    // At t=2400 (400 ms): beeps finished, red still ON
-    fc.update(2400);
+    // At t=2450 (450 ms): red ON (blink 2), buzzer OFF
+    fc.update(2450);
     TEST_ASSERT_TRUE(fc.state().red_led_on);
     TEST_ASSERT_FALSE(fc.state().buzzer_on);
 

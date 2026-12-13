@@ -33,7 +33,11 @@ void FeedbackController::update(uint64_t now_ms) {
         state_.buzzer_on = (elapsed < SUCCESS_BEEP_MS);
     } else if (pattern_ == FeedbackPattern::TAP_FAILURE) {
         state_.green_led_on = false;
-        state_.red_led_on = true;
+        // Blink Red LED twice in sync with failure feedback, then hold briefly.
+        bool blink1 = (elapsed < 250);
+        bool blink2 = (elapsed >= 400 && elapsed < 650);
+        bool blink3 = (elapsed >= 800);
+        state_.red_led_on = (blink1 || blink2 || blink3);
         bool beep1 = (elapsed < FAIL_BEEP1_END_MS);
         bool beep2 = (elapsed >= FAIL_BEEP2_START_MS && elapsed < FAIL_BEEP2_END_MS);
         state_.buzzer_on = (beep1 || beep2);

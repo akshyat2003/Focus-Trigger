@@ -298,6 +298,11 @@ void setup() {
     if (g_pins.led_green != PIN_UNVERIFIED) pinMode(g_pins.led_green, OUTPUT);
     if (g_pins.led_red != PIN_UNVERIFIED) pinMode(g_pins.led_red, OUTPUT);
     if (g_pins.buzzer != PIN_UNVERIFIED) pinMode(g_pins.buzzer, OUTPUT);
+    // Quick boot self-test for Green (GPIO 25) and Red (GPIO 26) LEDs
+    apply_feedback_outputs({true, false, false});
+    delay(250);
+    apply_feedback_outputs({false, true, false});
+    delay(250);
     apply_feedback_outputs({});
 #endif
 
