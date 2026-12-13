@@ -54,6 +54,14 @@ def collect_minimized_telemetry(db_path: Path) -> dict[str, Any]:
     return payload
 
 
+def _safe_table_rows(cur: sqlite3.Cursor, table: str, excluded_cols: set[str]) -> list[dict[str, Any]]:
+    cols = [row[1] for row in cur.execute(f"PRAGMA table_info({table})") if row[1] not in excluded_cols]  # noqa: S608
+    if not cols:
+        return []
+    col_sql = ", ".join(cols)
+    return [dict(r) for r in cur.execute(f"SELECT {col_sql} FROM {table}").fetchall()]  # noqa: S608
+
+
 def collect_full_snapshot(db_path: Path) -> dict[str, Any]:
     """Read-only export of all non-secret hub tables for Azure Blob archival."""
     snapshot: dict[str, Any] = {
@@ -76,6 +84,7 @@ def collect_full_snapshot(db_path: Path) -> dict[str, Any]:
         "policy_commands",
         "policy_acknowledgements",
     ]
+    sensitive_cols = {"secret_hash", "token_hash", "credential_ref", "password_hash", "csrf_token", "code_hash"}
     conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=5.0)
     conn.row_factory = sqlite3.Row
     try:
@@ -85,21 +94,9 @@ def collect_full_snapshot(db_path: Path) -> dict[str, Any]:
             if tbl in existing:
                 rows = cur.execute(f"SELECT * FROM {tbl}").fetchall()  # noqa: S608
                 snapshot["tables"][tbl] = [dict(r) for r in rows]
-        if "readers" in existing:
-            rows = cur.execute(
-                "SELECT id, zone_id, label, status, firmware_version, last_heartbeat_at, last_tap_at, boot_id FROM readers"
-            ).fetchall()
-            snapshot["tables"]["readers"] = [dict(r) for r in rows]
-        if "devices" in existing:
-            rows = cur.execute(
-                "SELECT id, student_id, model, os_version, app_version, status, last_seen_at FROM devices"
-            ).fetchall()
-            snapshot["tables"]["devices"] = [dict(r) for r in rows]
-        if "card_credentials" in existing:
-            rows = cur.execute(
-                "SELECT id, student_id, fingerprint, status, created_at, revoked_at FROM card_credentials"
-            ).fetchall()
-            snapshot["tables"]["card_credentials"] = [dict(r) for r in rows]
+        for tbl in ("readers", "devices", "card_credentials"):
+            if tbl in existing:
+                snapshot["tables"][tbl] = _safe_table_rows(cur, tbl, sensitive_cols)
     finally:
         conn.close()
     return snapshot
