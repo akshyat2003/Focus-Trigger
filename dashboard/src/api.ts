@@ -241,6 +241,8 @@ export interface PairingToken {
   expires_at: string | null;
   qr_payload: { v: number; server: string; code: string };
   enroll_uri: string;
+  /** Reasons a phone will not be able to reach or trust the hub at qr_payload.server. */
+  server_warnings?: string[];
 }
 
 // ------------------------------------------------------------------ transport

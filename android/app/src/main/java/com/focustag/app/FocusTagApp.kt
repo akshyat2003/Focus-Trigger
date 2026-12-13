@@ -14,6 +14,7 @@ import com.focustag.app.data.model.Enrollment
 import com.focustag.app.data.model.HubState
 import com.focustag.app.data.remote.ApiClient
 import com.focustag.app.data.remote.CommandChannel
+import com.focustag.app.data.remote.HubAddress
 import com.focustag.app.data.repository.HubInventory
 import com.focustag.app.data.service.FocusWatchdogService
 import com.focustag.app.data.sync.ReconcileWorker
@@ -27,6 +28,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import java.security.cert.CertificateFactory
+import java.security.cert.X509Certificate
 
 class FocusTagApp : Application() {
     // Credential-encrypted state: only touched after the first unlock.
@@ -35,6 +38,19 @@ class FocusTagApp : Application() {
     val api: ApiClient by lazy { ApiClient() }
     val processor: HubCommandProcessor by lazy { HubCommandProcessor(this, store) }
     val channel: CommandChannel by lazy { CommandChannel(this) }
+
+    /** SHA-256 of the site CA bundled in res/raw (the only CA the app trusts). */
+    val caFingerprint: String? by lazy {
+        runCatching {
+            resources.openRawResource(R.raw.focustag_ca).use {
+                val cert = CertificateFactory.getInstance("X.509").generateCertificate(it) as X509Certificate
+                HubAddress.fingerprint(cert)
+            }
+        }.getOrNull()
+    }
+
+    fun describeConnectionError(e: Throwable, serverUrl: String): String =
+        HubAddress.describe(e, serverUrl, caFingerprint)
 
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     @Volatile private var unlockedInitDone = false
@@ -144,14 +160,6 @@ class FocusTagApp : Application() {
             private set
 
         /** Only HTTPS is accepted; a bare host gets https:// and the default port. */
-        fun normalizeServer(raw: String): String {
-            var s = raw.trim().trimEnd('/')
-            require(s.isNotEmpty()) { "Server address is required" }
-            if (s.startsWith("http://", ignoreCase = true)) {
-                throw IllegalArgumentException("Plain HTTP is not allowed. Use the https:// address of the FocusTag hub.")
-            }
-            if (!s.startsWith("https://", ignoreCase = true)) s = "https://$s"
-            return s
-        }
+        fun normalizeServer(raw: String): String = HubAddress.normalize(raw)
     }
 }

@@ -34,6 +34,8 @@ class Settings:
     # Address phones use to reach this hub, put in enrollment QR codes that are
     # requested from the hosted dashboard (local requests use the request host).
     hub_url: str = field(default_factory=lambda: os.environ.get("FOCUSTAG_HUB_URL", "https://focustag-edge.local:8443").rstrip("/"))
+    # True when FOCUSTAG_HUB_URL was set: pairing codes then always carry it.
+    hub_url_explicit: bool = field(default_factory=lambda: bool(os.environ.get("FOCUSTAG_HUB_URL", "").strip()))
     cloud_poll_seconds: float = field(default_factory=lambda: float(os.environ.get("FOCUSTAG_CLOUD_POLL_SECONDS", "2")))
     cloud_full_sync_seconds: int = field(default_factory=lambda: int(os.environ.get("FOCUSTAG_CLOUD_FULL_SYNC_SECONDS", "300")))
     cloud_event_days: int = field(default_factory=lambda: int(os.environ.get("FOCUSTAG_CLOUD_EVENT_DAYS", "90")))

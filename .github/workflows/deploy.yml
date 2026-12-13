@@ -73,12 +73,26 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Generate CI throwaway site CA
+      # The app trusts only this CA, so the APK can pair only with a Pi whose certificate it
+      # issued. Set the repository variable FOCUSTAG_SITE_CA_PEM to the contents of the Pi's
+      # /var/lib/focustag/tls/ca.pem (a public certificate, not a secret; never ca.key).
+      - name: Bundle the site CA
+        id: ca
+        env:
+          SITE_CA_PEM: ${{ vars.FOCUSTAG_SITE_CA_PEM }}
         run: |
-          pip install cryptography
-          python tools/gen_site_ca.py --out "$RUNNER_TEMP/ci-ca" --dns focustag-edge.local
           mkdir -p android/app/src/main/res/raw
-          cp "$RUNNER_TEMP/ci-ca/ca.pem" android/app/src/main/res/raw/focustag_ca.pem
+          if [ -n "$SITE_CA_PEM" ]; then
+            printf '%s\n' "$SITE_CA_PEM" > android/app/src/main/res/raw/focustag_ca.pem
+            openssl x509 -in android/app/src/main/res/raw/focustag_ca.pem -noout -fingerprint -sha256
+            echo "artifact=focustag-android-debug-apk" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::FOCUSTAG_SITE_CA_PEM is not set: this APK trusts a throwaway CA and CANNOT pair with the Pi."
+            pip install cryptography
+            python tools/gen_site_ca.py --out "$RUNNER_TEMP/ci-ca" --dns focustag-edge.local
+            cp "$RUNNER_TEMP/ci-ca/ca.pem" android/app/src/main/res/raw/focustag_ca.pem
+            echo "artifact=focustag-android-debug-apk-TEST-CA-cannot-pair" >> "$GITHUB_OUTPUT"
+          fi
       - uses: gradle/actions/setup-gradle@v4
       - name: Assemble debug APK
         working-directory: android
@@ -87,7 +101,7 @@ jobs:
           ./gradlew --no-daemon assembleDebug
       - uses: actions/upload-artifact@v4
         with:
-          name: focustag-android-debug-apk
+          name: ${{ steps.ca.outputs.artifact }}
           path: android/app/build/outputs/apk/debug/*.apk
           retention-days: 14
 

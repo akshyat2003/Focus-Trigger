@@ -36,7 +36,7 @@ from ..models import (
     utcnow,
 )
 from ..realtime import dashboard_hub
-from ..services import audit, backup, commands, config_service, enrollment, policy, presence, status
+from ..services import audit, backup, commands, config_service, enrollment, policy, presence, reachability, status
 from ..services.errors import Conflict, DomainError, NotFound
 from ..services.notify import mark_dashboard
 from ..services.time_utils import iso, parse_ts
@@ -612,7 +612,7 @@ def unknown_cards(reader_id: Optional[str] = None, minutes: int = 30, ctx: Admin
 def pairing_token(student_id: str, request: Request, ctx: AdminContext = Depends(operator)) -> dict[str, Any]:
     with write_tx() as s:
         tok, code = enrollment.create_pairing_token(s, ctx.actor, student_id)
-        base = str(request.base_url).rstrip("/")
+        base = reachability.pairing_address(str(request.base_url))
         return {
             "token_id": tok.id,
             "pairing_code": code,  # shown once
@@ -621,6 +621,8 @@ def pairing_token(student_id: str, request: Request, ctx: AdminContext = Depends
             "qr_payload": {"v": 1, "server": base, "code": code},
             # Encode this URI in the QR: the stock camera opens the FocusTag app with it.
             "enroll_uri": f"focustag://enroll?server={quote(base, safe='')}&code={code}",
+            # Reasons a phone will not be able to use this address (shown by the dashboard).
+            "server_warnings": reachability.address_warnings(base),
         }
 
 

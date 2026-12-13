@@ -169,6 +169,67 @@ def cloud_check(args: argparse.Namespace) -> None:
     asyncio.run(go())
 
 
+def pairing_check(args: argparse.Namespace) -> None:
+    """Check the address pairing codes carry, the certificate and the CA, from the Pi itself."""
+    import ssl
+    import urllib.request
+
+    from cryptography import x509
+
+    from .config import settings
+    from .services import reachability as r
+
+    tls = Path(args.tls_dir) if args.tls_dir else r.tls_dir()
+    ca, server = tls / "ca.pem", tls / "server.pem"
+    ips = r.lan_ips()
+    print(f"This machine's LAN address(es): {', '.join(ips) or 'unknown'}")
+    if args.url:
+        url, why = args.url.rstrip("/"), "--url"
+    elif settings.hub_url_explicit:
+        url, why = settings.hub_url, "FOCUSTAG_HUB_URL"
+    else:
+        url, why = (f"https://{ips[0]}:8443" if ips else settings.hub_url), "not set; guessed"
+    print(f"Address in pairing codes:      {url}  ({why})")
+    if not settings.hub_url_explicit:
+        print("  Codes made from the hub's own dashboard use the address the browser opened; codes made from the")
+        print(f"  hosted dashboard use {settings.hub_url}. Set FOCUSTAG_HUB_URL={url} so both match.")
+    ok = True
+    if not (ca.exists() and server.exists()):
+        print(f"FAIL  no ca.pem/server.pem in {tls}. Create them: python tools/gen_site_ca.py --out {tls} "
+              f"--ip {ips[0] if ips else '<pi-lan-ip>'}")
+        sys.exit(1)
+    dns, cert_ips = r.cert_names(server)
+    print(f"Certificate is valid for:      {', '.join(dns + cert_ips) or 'nothing'}")
+    print(f"Site CA fingerprint (SHA-256): {r.fingerprint(ca)}")
+    print("  The app shows the first six bytes on its pairing screen; they must match.")
+    try:
+        x509.load_pem_x509_certificate(server.read_bytes()).verify_directly_issued_by(
+            x509.load_pem_x509_certificate(ca.read_bytes()))
+        print("OK    server.pem was issued by ca.pem")
+    except Exception:  # noqa: BLE001
+        ok = False
+        print("FAIL  server.pem was NOT issued by ca.pem. Re-run gen_site_ca.py with the ca.pem/ca.key the app was "
+              "built with in the same folder.")
+    for w in r.address_warnings(url, server):
+        ok = False
+        print(f"FAIL  {w}")
+    ctx = ssl.create_default_context(cafile=str(ca))
+    try:
+        # Direct connection, like a phone on the LAN: ignore any HTTP(S)_PROXY settings.
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=ctx))
+        with opener.open(url + "/api/v1/health", timeout=5) as resp:
+            print(f"OK    {url}/api/v1/health answered {resp.status} over HTTPS with this CA")
+    except Exception as e:  # noqa: BLE001
+        ok = False
+        reason = getattr(e, "reason", e)
+        print(f"FAIL  {url}/api/v1/health: {reason}")
+        print("      Is HTTPS being served on that port (Caddy on :8443, or uvicorn with --ssl-*) and the hub running?")
+    print("All checks passed. If a phone still fails, put it on the same Wi-Fi as the Pi (not a guest network) "
+          "and open {url}/api/v1/health in its browser: a certificate warning there is expected and means the "
+          "phone can reach the Pi.".format(url=url) if ok else "Fix the FAIL lines above.")
+    sys.exit(0 if ok else 1)
+
+
 def main() -> None:
     p = argparse.ArgumentParser(prog="focustag")
     sub = p.add_subparsers(required=True)
@@ -194,6 +255,10 @@ def main() -> None:
     c.set_defaults(fn=cloud_user)
     k = sub.add_parser("cloud-check", help="test the Supabase connection")
     k.set_defaults(fn=cloud_check)
+    pc = sub.add_parser("pairing-check", help="check phones can reach and trust this hub")
+    pc.add_argument("--url", help="hub address to test, e.g. https://192.168.1.20:8443")
+    pc.add_argument("--tls-dir", help="folder with ca.pem and server.pem (default data/tls)")
+    pc.set_defaults(fn=pairing_check)
     args = p.parse_args()
     args.fn(args)
 

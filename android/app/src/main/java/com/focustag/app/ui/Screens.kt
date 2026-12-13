@@ -46,6 +46,7 @@ import com.focustag.app.FocusTagApp
 import com.focustag.app.data.model.Capability
 import com.focustag.app.data.model.EnforcementStatus
 import com.focustag.app.data.model.Enrollment
+import com.focustag.app.data.remote.HubAddress
 import com.focustag.app.data.model.HubState
 import com.focustag.app.data.remote.ApiException
 import com.focustag.app.data.remote.CommandChannel
@@ -155,7 +156,8 @@ fun EnrollScreen(app: FocusTagApp, prefill: Pair<String, String?>?) {
                             } catch (e: IllegalArgumentException) {
                                 e.message
                             } catch (e: Exception) {
-                                "Could not reach the hub. Check you are on the campus Wi-Fi. (${e.message})"
+                                "Could not connect to the hub. " +
+                                    app.describeConnectionError(e, runCatching { FocusTagApp.normalizeServer(server) }.getOrDefault(server))
                             }
                             busy = false
                         }
@@ -167,14 +169,22 @@ fun EnrollScreen(app: FocusTagApp, prefill: Pair<String, String?>?) {
                     onClick = {
                         scope.launch {
                             testResult = try {
-                                app.api.health(FocusTagApp.normalizeServer(server)); "Hub reachable"
+                                val url = FocusTagApp.normalizeServer(server)
+                                app.api.health(url); "Hub reachable over HTTPS at $url"
+                            } catch (e: IllegalArgumentException) {
+                                e.message
                             } catch (e: Exception) {
-                                "Cannot reach hub: ${e.message}"
+                                "Cannot reach hub: " +
+                                    app.describeConnectionError(e, runCatching { FocusTagApp.normalizeServer(server) }.getOrDefault(server))
                             }
                         }
                     }
                 ) { Text("Test connection") }
                 testResult?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                HubAddress.shortFingerprint(app.caFingerprint)?.let {
+                    Text("Trusted site CA: $it…", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
             message?.let { ErrorBanner(it) }
         }
@@ -339,7 +349,7 @@ fun HelpScreen(app: FocusTagApp, enr: Enrollment, hub: HubState, cap: Capability
             OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = {
                 scope.launch {
                     test = try { app.api.health(enr.serverUrl); "Hub reachable over TLS" }
-                    catch (e: Exception) { "Failed: ${e.message}" }
+                    catch (e: Exception) { "Failed: " + app.describeConnectionError(e, enr.serverUrl) }
                 }
             }) { Text("Test hub connection") }
             OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = {

@@ -188,6 +188,13 @@ function StepPair({ student, onDone }: { student: StudentRow; onDone: () => void
             <div className="small dim">Pairing code</div>
             <div className="row"><span className="code-big mono">{token.pairing_code}</span><Copy text={token.pairing_code} /></div>
             <div className="small">Hub address: <span className="mono">{token.qr_payload.server}</span></div>
+            {!!token.server_warnings?.length && (
+              <div className="banner warn stack" role="alert" style={{ maxWidth: 520 }}>
+                <strong>Phones may not be able to connect with this code:</strong>
+                {token.server_warnings.map((w) => <div key={w} className="small">{w}</div>)}
+                <div className="small">Run <span className="mono">python -m app.cli pairing-check</span> on the Pi for details.</div>
+              </div>
+            )}
             {expired
               ? <div className="error">Expired. <button className="small" onClick={generate}>Create a new code</button></div>
               : <div className="small dim">Expires <Time at={token.expires_at} absolute /></div>}

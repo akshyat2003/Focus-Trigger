@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Run the hub CLI against the live database, as the service user, with the service's
+# environment: sudo focustag create-admin admin | seed-demo | pairing-check | ...
+# (Running `python -m app.cli` by hand as root writes a second database under
+# /opt/focustag/backend/data, or a root-owned one the hub cannot write.)
+set -euo pipefail
+ENV_FILE=/etc/focustag/focustag.env
+[ "$(id -u)" -eq 0 ] || { echo "run with sudo" >&2; exit 1; }
+# Parse KEY=VALUE lines without sourcing (Azure connection strings contain ';').
+while IFS='=' read -r key value; do
+  [[ $key =~ ^[A-Z_][A-Z0-9_]*$ ]] && export "$key=$value"
+done < "$ENV_FILE"
+cd /opt/focustag/backend
+exec runuser -u focustag -- /opt/focustag/.venv/bin/python -m app.cli "$@"

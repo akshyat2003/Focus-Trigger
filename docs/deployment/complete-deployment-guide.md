@@ -27,7 +27,10 @@
    ```bash
    sudo bash /opt/focustag/deployment/raspberry-pi/install.sh
    ```
-2. Generate local TLS site CA:
+2. Give the Pi a fixed LAN IP (DHCP reservation on the router), then generate the site CA
+   and the certificate for that IP. Phones connect by IP and refuse a certificate that does
+   not list it. If you already have a CA that an installed APK trusts, copy its `ca.pem` and
+   `ca.key` into `/var/lib/focustag/tls/` first; the script then prints "Reusing existing CA".
    ```bash
    sudo /opt/focustag/.venv/bin/python /opt/focustag/tools/gen_site_ca.py \
      --out /var/lib/focustag/tls --ip <PI_IP> --dns focustag-edge.local
@@ -36,8 +39,16 @@
    sudo chmod 750 /var/lib/focustag /var/lib/focustag/tls
    sudo chmod 640 /var/lib/focustag/tls/server.pem /var/lib/focustag/tls/server.key /var/lib/focustag/tls/ca.pem
    ```
-3. Configure `/etc/focustag/focustag.env` (`FOCUSTAG_DATA_DIR=/var/lib/focustag`, `FOCUSTAG_DASHBOARD_DIST=/opt/focustag/dashboard/dist`, Azure strings, Fernet key).
-4. Create `SUPER_ADMIN` and seed/configure zones & readers via `python -m app.cli`.
+3. Configure `/etc/focustag/focustag.env`: `FOCUSTAG_HUB_URL=https://<PI_IP>:8443` (the address
+   every pairing code carries), `FOCUSTAG_DATA_DIR=/var/lib/focustag`,
+   `FOCUSTAG_DB_PATH=/var/lib/focustag/focustag.db` (the hub's database, read by the Azure
+   worker), Azure strings, Fernet key. Then `sudo systemctl restart focustag-hub caddy`.
+4. Create the `SUPER_ADMIN` and seed/configure zones & readers with the `focustag` command,
+   which runs the CLI as the service user against the live database:
+   ```bash
+   sudo focustag create-admin admin
+   sudo focustag pairing-check     # every line must say OK before pairing phones
+   ```
 5. Apply OS hardening & anti-crash watchdog:
    ```bash
    sudo bash /opt/focustag/deployment/raspberry-pi/harden.sh
@@ -48,10 +59,29 @@
 2. Ensure `-DHARDWARE_PINS_VERIFIED=1` in `platformio.ini`, then flash via `pio run -e esp32dev --target upload`.
 
 ### D. Android App Build (iQOO Neo 10)
-1. Copy `/var/lib/focustag/tls/ca.pem` from the Pi to `android/app/src/main/res/raw/focustag_ca.pem`.
-2. Build APK:
-   ```bash
-   cd android
-   ./gradlew assembleDebug
-   ```
-3. Install `app-debug.apk` on your iQOO Neo 10, enroll via the Admin Dashboard **Enrollment** wizard, and test NFC tap + policy sync.
+The app trusts only the CA it is built with, so the APK must contain the Pi's `ca.pem`.
+Either:
+- **GitHub Actions:** set the repository variable `FOCUSTAG_SITE_CA_PEM` (Settings > Secrets
+  and variables > Actions > Variables) to the contents of the Pi's
+  `/var/lib/focustag/tls/ca.pem`, then re-run **Build & Deploy Artifacts** and download
+  `focustag-android-debug-apk`. An artifact named `...-TEST-CA-cannot-pair` was built
+  without it and will never connect to the Pi. CI's own test APKs are in the same situation.
+- **Locally:** copy the Pi's `ca.pem` to `android/app/src/main/res/raw/focustag_ca.pem` and
+  run `cd android && ./gradlew assembleDebug`.
+
+Install the APK, create a pairing code in the dashboard (**Enrollment**), and scan it with
+the phone camera, or type the code and `https://<PI_IP>:8443` into the app. Then test NFC tap
+and policy sync. The pairing screen shows the first bytes of the CA the app trusts; they
+must match the fingerprint `sudo focustag pairing-check` prints.
+
+### E. If the phone cannot connect
+The app says what went wrong; the dashboard also warns next to a pairing code whose
+address cannot work.
+
+| App says | Cause and fix |
+| --- | --- |
+| not issued by the CA built into this app | APK built with another CA (e.g. a CI artifact). Rebuild it as in D. |
+| certificate is not valid for "&lt;address&gt;" | Re-run B.2 with that IP, then `sudo systemctl restart caddy`. |
+| cannot look up "….local" | Set `FOCUSTAG_HUB_URL` to the IP (B.3) and make a new code. |
+| nothing is accepting connections | Caddy is not running: `systemctl status caddy focustag-hub`. |
+| no answer from … | Phone on mobile data, another Wi-Fi, or a guest network that isolates devices; or the firewall (`sudo ufw status`). |
