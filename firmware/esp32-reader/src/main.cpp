@@ -127,7 +127,12 @@ void load_offline_queue_from_flash() {
 }
 
 int post_json_tls(const char* path, const JsonDocument& doc, String& out_response) {
-    if (WiFi.status() != WL_CONNECTED || strstr(LOCAL_CA_CERT_PEM, "REPLACE_WITH") != nullptr) {
+    if (WiFi.status() != WL_CONNECTED) {
+        Serial.println("[HTTP] Skip: WiFi not connected");
+        return -1;
+    }
+    if (strstr(LOCAL_CA_CERT_PEM, "REPLACE_WITH") != nullptr) {
+        Serial.println("[TLS] Error: LOCAL_CA_CERT_PEM still has placeholder in secrets.h");
         return -1;
     }
 
@@ -138,6 +143,7 @@ int post_json_tls(const char* path, const JsonDocument& doc, String& out_respons
     HTTPClient http;
     String url = String(PI_BASE_URL) + path;
     if (!http.begin(client, url)) {
+        Serial.printf("[HTTP] begin() failed for %s\n", url.c_str());
         return -1;
     }
 
@@ -151,6 +157,8 @@ int post_json_tls(const char* path, const JsonDocument& doc, String& out_respons
     int code = http.POST(payload);
     if (code > 0) {
         out_response = http.getString();
+    } else {
+        Serial.printf("[HTTP] POST %s failed: %s (code=%d)\n", path, http.errorToString(code).c_str(), code);
     }
     http.end();
     return code;
@@ -181,7 +189,8 @@ void send_heartbeat(uint64_t now_ms) {
     doc["boot_id"] = g_boot_id;
 
     String resp;
-    post_json_tls("/api/v1/readers/heartbeat", doc, resp);
+    int code = post_json_tls("/api/v1/readers/heartbeat", doc, resp);
+    Serial.printf("[HEARTBEAT] HTTP %d\n", code);
 }
 
 void flush_offline_queue(uint64_t now_ms) {
@@ -318,6 +327,7 @@ void loop() {
             String hex_uid = uid_to_hex(uid, uid_len);
             focustag::NfcTapEvent ev;
             if (g_logic.on_card_detected(hex_uid.c_str(), now_ms, ev)) {
+                Serial.printf("[NFC] Tap detected UID=%s event_id=%s\n", hex_uid.c_str(), ev.event_id.c_str());
                 JsonDocument doc;
                 doc["event_id"] = ev.event_id;
                 doc["reader_id"] = ev.reader_id;
@@ -329,15 +339,18 @@ void loop() {
 
                 String resp;
                 int code = post_json_tls("/api/v1/readers/events", doc, resp);
+                Serial.printf("[TAP] HTTP %d resp=%s\n", code, resp.c_str());
+                // Use fresh millis() after blocking HTTP/TLS call so feedback duration is accurate.
+                uint64_t feedback_now = millis();
                 if (code < 0 || code >= 500) {
                     // Pi unreachable or transient server error: persist offline and signal failure.
                     g_logic.enqueue_offline(ev);
                     save_offline_queue_to_flash();
-                    g_feedback.trigger_failure(now_ms);
+                    g_feedback.trigger_failure(feedback_now);
                 } else if (is_tap_accepted(code, resp)) {
-                    g_feedback.trigger_success(now_ms);
+                    g_feedback.trigger_success(feedback_now);
                 } else {
-                    g_feedback.trigger_failure(now_ms);
+                    g_feedback.trigger_failure(feedback_now);
                 }
             }
         } else {
