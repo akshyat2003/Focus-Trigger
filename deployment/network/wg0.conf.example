@@ -1,0 +1,41 @@
+# FocusTag Raspberry Pi Edge Hub — WireGuard Remote Admin VPN Template (`wg0.conf`)
+# Place on the Raspberry Pi at /etc/wireguard/wg0.conf (chmod 600, root:root).
+# NEVER commit real private keys or peer public keys to GitHub.
+#
+# Generate keys on the Pi:
+#   umask 077
+#   wg genkey | tee /etc/wireguard/pi_private.key | wg pubkey > /etc/wireguard/pi_public.key
+#
+# Bring up / enable:
+#   sudo systemctl enable --now wg-quick@wg0
+#   sudo wg show
+
+[Interface]
+Address = 10.99.0.1/24
+ListenPort = 51820
+PrivateKey = <REPLACE_WITH_PI_WIREGUARD_PRIVATE_KEY>
+
+# Restrict SSH (22/tcp) and admin dashboard access to wg0 once remote admin VPN is active:
+#   sudo ufw allow in on wg0 to any port 22 proto tcp comment "SSH via WireGuard only"
+#   sudo ufw allow in on wg0 to any port 8443 proto tcp comment "Hub Admin via WireGuard"
+PostUp = sysctl -w net.ipv4.ip_forward=0
+SaveConfig = false
+
+# ---------------------------------------------------------------------------
+# Peer 1: Lead Administrator Workstation (Windows / Linux)
+# ---------------------------------------------------------------------------
+[Peer]
+# Replace with admin workstation public key
+PublicKey = <REPLACE_WITH_ADMIN_1_PUBLIC_KEY>
+PresharedKey = <REPLACE_WITH_OPTIONAL_PSK_1>
+AllowedIPs = 10.99.0.10/32
+PersistentKeepalive = 25
+
+# ---------------------------------------------------------------------------
+# Peer 2: Secondary / Backup Administrator Device
+# ---------------------------------------------------------------------------
+[Peer]
+PublicKey = <REPLACE_WITH_ADMIN_2_PUBLIC_KEY>
+PresharedKey = <REPLACE_WITH_OPTIONAL_PSK_2>
+AllowedIPs = 10.99.0.11/32
+PersistentKeepalive = 25
