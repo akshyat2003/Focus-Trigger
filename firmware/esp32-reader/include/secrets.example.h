@@ -10,8 +10,13 @@
 #define WIFI_PASSWORD "CHANGE_ME_WIFI_PASSWORD"
 
 // Unique reader ID and secret generated in the FocusTag Admin Dashboard / CLI
-#define READER_ID "reader-zone-a-01"
-#define READER_TOKEN "CHANGE_ME_READER_SECRET"
+#ifdef TARGET_LIBRARY
+#define READER_ID "reader-library-01"
+#define READER_TOKEN "CHANGE_ME_LIBRARY_READER_SECRET"
+#else
+#define READER_ID "reader-classroom-01"
+#define READER_TOKEN "CHANGE_ME_CLASSROOM_READER_SECRET"
+#endif
 
 // Raspberry Pi local HTTPS endpoint (must match the SAN in your site CA cert)
 #define PI_BASE_URL "https://10.42.0.10:8443"

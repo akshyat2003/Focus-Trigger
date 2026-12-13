@@ -158,7 +158,9 @@ int post_json_tls(const char* path, const JsonDocument& doc, String& out_respons
     if (code > 0) {
         out_response = http.getString();
     } else {
-        Serial.printf("[HTTP] POST %s failed: %s (code=%d)\n", path, http.errorToString(code).c_str(), code);
+        char tls_err[128] = {0};
+        client.lastError(tls_err, sizeof(tls_err));
+        Serial.printf("[HTTP] POST %s failed: %s (code=%d, tls=%s)\n", path, http.errorToString(code).c_str(), code, tls_err);
     }
     http.end();
     return code;
