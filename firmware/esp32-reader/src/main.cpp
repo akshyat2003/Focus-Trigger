@@ -291,8 +291,8 @@ void setup() {
     LittleFS.begin(true);
     load_offline_queue_from_flash();
 
-    uint64_t chip_mac = ESP.getEfuseMac();
-    g_boot_id = String((uint32_t)(chip_mac >> 32), HEX) + String((uint32_t)chip_mac, HEX);
+    // Generate a fresh random boot_id on every boot so counter=1 does not trigger COUNTER_REGRESSION.
+    g_boot_id = String(esp_random(), HEX) + String(esp_random(), HEX);
 
 #if HARDWARE_PINS_VERIFIED == 1
     if (g_pins.led_green != PIN_UNVERIFIED) pinMode(g_pins.led_green, OUTPUT);
