@@ -222,28 +222,53 @@ void flush_offline_queue(uint64_t now_ms) {
 }
 
 void ensure_wifi(uint64_t now_ms) {
-    if (WiFi.status() == WL_CONNECTED) return;
-    if (now_ms - g_last_wifi_attempt_ms < WIFI_RECONNECT_INTERVAL_MS) return;
-
-    g_last_wifi_attempt_ms = now_ms;
-    WiFi.mode(WIFI_STA);
-    WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+    static bool started = false;
+    static bool was_connected = false;
+    wl_status_t st = WiFi.status();
+    if (st == WL_CONNECTED) {
+        if (!was_connected) {
+            was_connected = true;
+            Serial.printf("[WIFI] Connected! IP=%s\n", WiFi.localIP().toString().c_str());
+        }
+        return;
+    }
+    was_connected = false;
+    if (!started) {
+        started = true;
+        g_last_wifi_attempt_ms = now_ms;
+        WiFi.mode(WIFI_STA);
+        WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+        Serial.printf("[WIFI] Connecting to SSID: %s\n", WIFI_SSID);
+        return;
+    }
+    if ((st == WL_CONNECT_FAILED || st == WL_NO_SSID_AVAIL || st == WL_CONNECTION_LOST) &&
+        (now_ms - g_last_wifi_attempt_ms >= 20000)) {
+        g_last_wifi_attempt_ms = now_ms;
+        Serial.printf("[WIFI] Retrying connection (status=%d)...\n", static_cast<int>(st));
+        WiFi.disconnect(false);
+        WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+    }
 }
 
 void init_nfc_spi() {
 #if HARDWARE_PINS_VERIFIED == 1 && NFC_INTERFACE_MODE == 2
+    delay(150);
     SPI.begin(g_pins.sck, g_pins.miso, g_pins.mosi, g_pins.ss);
     g_nfc = new Adafruit_PN532(g_pins.ss, &SPI);
     g_nfc->begin();
 
     uint32_t versiondata = g_nfc->getFirmwareVersion();
+    if (!versiondata) {
+        delay(200);
+        versiondata = g_nfc->getFirmwareVersion();
+    }
     if (versiondata) {
         g_nfc->SAMConfig();
         g_nfc_ok = true;
         Serial.printf("[NFC] PN532 detected, fw=0x%08lX\n", static_cast<unsigned long>(versiondata));
     } else {
         g_nfc_ok = false;
-        Serial.println("[ERROR] PN532 not detected on SPI bus.");
+        Serial.println("[ERROR] PN532 not detected on SPI bus (check SEL0/SEL1=SPI, 3.3V power LED, and MOSI/MISO/SCK/SS wiring).");
     }
 #else
     Serial.println("[WARN] HARDWARE_PINS_VERIFIED=0: NFC SPI bus & LED/buzzer pins disabled.");
