@@ -240,7 +240,7 @@ void init_nfc_spi() {
     if (versiondata) {
         g_nfc->SAMConfig();
         g_nfc_ok = true;
-        Serial.printf("[NFC] PN532 detected, fw=0x%08X\n", versiondata);
+        Serial.printf("[NFC] PN532 detected, fw=0x%08lX\n", static_cast<unsigned long>(versiondata));
     } else {
         g_nfc_ok = false;
         Serial.println("[ERROR] PN532 not detected on SPI bus.");
