@@ -8,6 +8,8 @@ import os
 import secrets
 from functools import lru_cache
 
+from argon2 import PasswordHasher
+from argon2.exceptions import InvalidHashError, VerifyMismatchError
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
@@ -37,16 +39,19 @@ def new_pairing_code() -> str:
 
 
 # ---------------------------------------------------------------- passwords
-_SCRYPT_N, _SCRYPT_R, _SCRYPT_P = 2**14, 8, 1
+_ARGON2 = PasswordHasher(time_cost=3, memory_cost=65536, parallelism=2, hash_len=32, salt_len=16)
 
 
 def hash_password(password: str) -> str:
-    salt = os.urandom(16)
-    dk = hashlib.scrypt(password.encode(), salt=salt, n=_SCRYPT_N, r=_SCRYPT_R, p=_SCRYPT_P, dklen=32)
-    return f"scrypt${_SCRYPT_N}${_SCRYPT_R}${_SCRYPT_P}${salt.hex()}${dk.hex()}"
+    return _ARGON2.hash(password)
 
 
 def verify_password(password: str, stored: str) -> bool:
+    if stored.startswith("$argon2id$"):
+        try:
+            return _ARGON2.verify(stored, password)
+        except (VerifyMismatchError, InvalidHashError, TypeError):
+            return False
     try:
         algo, n, r, p, salt_hex, dk_hex = stored.split("$")
         if algo != "scrypt":
@@ -57,6 +62,12 @@ def verify_password(password: str, stored: str) -> bool:
         return hmac.compare_digest(dk.hex(), dk_hex)
     except (ValueError, TypeError):
         return False
+
+
+def needs_rehash(stored: str) -> bool:
+    if not stored.startswith("$argon2id$"):
+        return True
+    return _ARGON2.check_needs_rehash(stored)
 
 
 # ---------------------------------------------------------------- card credentials

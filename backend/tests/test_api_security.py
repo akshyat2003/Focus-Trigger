@@ -99,3 +99,27 @@ def test_login_rate_limiting_blocks_bruteforce(env):
     assert blocked.json()["code"] == "RATE_LIMITED"
     assert blocked.headers.get("Retry-After") == "60"
     clear_login_rate_limits()
+
+
+def test_argon2id_hashing_and_transparent_scrypt_upgrade(env):
+    import hashlib
+    import os
+
+    h = security.hash_password("strong-pass")
+    assert h.startswith("$argon2id$")
+    assert security.verify_password("strong-pass", h)
+    assert not security.verify_password("wrong-pass", h)
+    assert not security.needs_rehash(h)
+
+    # Legacy scrypt hash still verifies and upgrades to Argon2id on login
+    salt = os.urandom(16)
+    dk = hashlib.scrypt(b"legacy-pass", salt=salt, n=16384, r=8, p=1, dklen=32)
+    legacy_hash = f"scrypt$16384$8$1${salt.hex()}${dk.hex()}"
+    with write_tx() as s:
+        s.add(AdminUser(username="legacy-admin", password_hash=legacy_hash, role="OPERATOR"))
+
+    res = _login(env["client"], "legacy-admin", "legacy-pass")
+    assert res.status_code == 200
+    with write_tx() as s:
+        u = s.query(AdminUser).filter_by(username="legacy-admin").one()
+        assert u.password_hash.startswith("$argon2id$")

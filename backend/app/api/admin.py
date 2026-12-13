@@ -99,6 +99,8 @@ def login(body: LoginIn, request: Request, response: Response) -> dict[str, Any]
             audit.record(s, audit.Actor("ADMIN", None, body.username[:64]), "LOGIN_FAILED")
             raise HTTPException(401, {"code": "LOGIN_FAILED", "message": "Invalid username or password"})
         _LOGIN_FAILURES.pop(rate_key, None)
+        if security.needs_rehash(u.password_hash):
+            u.password_hash = security.hash_password(body.password)
         token, sess = create_admin_session(s, u)
         u.last_login_at = utcnow()
         audit.record(s, audit.Actor("ADMIN", u.id, u.username), "LOGIN")

@@ -16,7 +16,7 @@
 | **Raw-IP Dashboard Block (`VULN-01`, `VULN-09`)** | `curl.exe -skI https://10.246.199.246:8443/api/v1/health` & `nmap -Pn -sV -p 1-10000 10.246.199.246` | `HTTP/1.1 403 Forbidden` with `Content-Security-Policy`, `Strict-Transport-Security`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`. | **PASS** |
 | **Nmap Port Scan & Retest (`raspfta`)** | `nmap -Pn -p 1-10000 10.246.199.246` (Nmap `7.95`, `2.13s`) | **Retest PASS (`VULN-11` closed):** `9997` closed ports; only `22/tcp` (`ssh`), `80/tcp` (`http`), `8443/tcp` (`https-alt`) open after masking `rpcbind` & `avahi-daemon`. | **PASS** |
 | **Lynis System Audit (`raspfta`)** | `sudo lynis audit system --quick` (Lynis `3.1.4`, `259` tests) | **Hardening Index: `67`**. Firewall `[V]`, `auditd` `[ENABLED]`, `fail2ban` `[ENABLED]`. `2` warnings (`PKGS-7388`, `PKGS-7392`: `1` package upgrade pending), `47` suggestions (`rpcbind`, `avahi-daemon`, SSH forwarding, `sysctl`). | **EXECUTED (Baseline Recorded)** |
-| **Live Azure IoT Hub + Blob Sync** | `azure_sync_worker.run_once()` on `raspfta` | `{'telemetry_sent': True, 'backup_uploaded': True, 'backup_file': '/var/lib/focustag/backups/focustag-20261213T145926Z.db.gz.enc'}`. | **PASS** |
+| **Live Azure IoT Hub (X.509 mTLS) + Blob Sync (`VULN-08`)** | `azure_sync_worker.run_once()` on `raspfta` (`AZURE_IOTHUB_CERT_FILE` + `AZURE_IOTHUB_KEY_FILE`) | `{'telemetry_sent': True, 'backup_uploaded': True, 'snapshot_uploaded': True, 'backup_file': '/var/lib/focustag/backups/focustag-20261213T185839Z.db.gz.enc'}` (`VULN-08` closed). | **PASS** |
 
 ---
 
