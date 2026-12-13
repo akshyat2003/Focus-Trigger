@@ -54,6 +54,70 @@ def collect_minimized_telemetry(db_path: Path) -> dict[str, Any]:
     return payload
 
 
+def collect_full_snapshot(db_path: Path) -> dict[str, Any]:
+    """Read-only export of all non-secret hub tables for Azure Blob archival."""
+    snapshot: dict[str, Any] = {
+        "schema_version": "1.0",
+        "exported_at": utc_now_iso(),
+        "tables": {},
+    }
+    if not db_path.exists():
+        return snapshot
+
+    safe_tables = [
+        "students",
+        "zones",
+        "policies",
+        "policy_versions",
+        "policy_packages",
+        "presence_sessions",
+        "tap_events",
+        "audit_events",
+        "policy_commands",
+        "policy_acknowledgements",
+    ]
+    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=5.0)
+    conn.row_factory = sqlite3.Row
+    try:
+        cur = conn.cursor()
+        existing = {row[0] for row in cur.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        for tbl in safe_tables:
+            if tbl in existing:
+                rows = cur.execute(f"SELECT * FROM {tbl}").fetchall()  # noqa: S608
+                snapshot["tables"][tbl] = [dict(r) for r in rows]
+        if "readers" in existing:
+            rows = cur.execute(
+                "SELECT id, zone_id, label, status, firmware_version, last_heartbeat_at, last_tap_at, boot_id FROM readers"
+            ).fetchall()
+            snapshot["tables"]["readers"] = [dict(r) for r in rows]
+        if "devices" in existing:
+            rows = cur.execute(
+                "SELECT id, student_id, model, os_version, app_version, status, last_seen_at FROM devices"
+            ).fetchall()
+            snapshot["tables"]["devices"] = [dict(r) for r in rows]
+        if "card_credentials" in existing:
+            rows = cur.execute(
+                "SELECT id, student_id, fingerprint, status, created_at, revoked_at FROM card_credentials"
+            ).fetchall()
+            snapshot["tables"]["card_credentials"] = [dict(r) for r in rows]
+    finally:
+        conn.close()
+    return snapshot
+
+
+def upload_blob_json(storage_conn_str: str, container: str, blob_name: str, data: dict[str, Any]) -> None:
+    from azure.storage.blob import BlobServiceClient, ContentSettings
+
+    service = BlobServiceClient.from_connection_string(storage_conn_str)
+    blob = service.get_blob_client(container=container, blob=blob_name)
+    payload = json.dumps(data, default=str, separators=(",", ":")).encode("utf-8")
+    blob.upload_blob(
+        payload,
+        overwrite=True,
+        content_settings=ContentSettings(content_type="application/json"),
+    )
+
+
 def create_verified_backup(
     db_path: Path,
     backup_dir: Path,
@@ -130,10 +194,12 @@ def run_once(env: dict[str, str] | None = None) -> dict[str, Any]:
     iothub_cs = cfg.get("AZURE_IOTHUB_DEVICE_CONNECTION_STRING", "")
     storage_cs = cfg.get("AZURE_STORAGE_CONNECTION_STRING", "")
     container = cfg.get("AZURE_BACKUP_CONTAINER", "pi-backups")
+    archive_container = cfg.get("AZURE_ARCHIVE_CONTAINER", "audit-archives")
+    full_sync = cfg.get("AZURE_FULL_SNAPSHOT_SYNC", "false").strip().lower() in {"1", "true", "yes"}
     fernet_key = cfg.get("FOCUSTAG_BACKUP_FERNET_KEY")
 
     telemetry = collect_minimized_telemetry(db_path)
-    result: dict[str, Any] = {"telemetry_sent": False, "backup_uploaded": False}
+    result: dict[str, Any] = {"telemetry_sent": False, "backup_uploaded": False, "snapshot_uploaded": False}
 
     if iothub_cs and "REPLACE_ME" not in iothub_cs:
         send_iothub_telemetry(iothub_cs, telemetry)
@@ -145,6 +211,9 @@ def run_once(env: dict[str, str] | None = None) -> dict[str, Any]:
         if storage_cs and "REPLACE_ME" not in storage_cs:
             upload_blob_backup(storage_cs, container, backup_file)
             result["backup_uploaded"] = True
+            if full_sync:
+                upload_blob_json(storage_cs, archive_container, "live-snapshot.json", collect_full_snapshot(db_path))
+                result["snapshot_uploaded"] = True
 
     return result
 
@@ -153,7 +222,8 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     sync_interval = int(os.environ.get("AZURE_SYNC_INTERVAL_S", "60"))
     backup_interval = int(os.environ.get("AZURE_BACKUP_INTERVAL_S", "86400"))
-    last_backup = 0.0
+    # Trigger first backup on startup cycle, then every `backup_interval` seconds.
+    last_backup = time.monotonic() - backup_interval
 
     while True:
         now = time.monotonic()
@@ -163,6 +233,12 @@ def main() -> None:
             if iothub_cs and "REPLACE_ME" not in iothub_cs:
                 send_iothub_telemetry(iothub_cs, collect_minimized_telemetry(db_path))
 
+            storage_cs = os.environ.get("AZURE_STORAGE_CONNECTION_STRING", "")
+            full_sync = os.environ.get("AZURE_FULL_SNAPSHOT_SYNC", "false").strip().lower() in {"1", "true", "yes"}
+            if full_sync and db_path.exists() and storage_cs and "REPLACE_ME" not in storage_cs:
+                archive_container = os.environ.get("AZURE_ARCHIVE_CONTAINER", "audit-archives")
+                upload_blob_json(storage_cs, archive_container, "live-snapshot.json", collect_full_snapshot(db_path))
+
             if now - last_backup >= backup_interval and db_path.exists():
                 backup_dir = Path(os.environ.get("FOCUSTAG_BACKUP_DIR", "/var/lib/focustag/backups"))
                 backup_file = create_verified_backup(
@@ -170,7 +246,6 @@ def main() -> None:
                     backup_dir,
                     fernet_key=os.environ.get("FOCUSTAG_BACKUP_FERNET_KEY"),
                 )
-                storage_cs = os.environ.get("AZURE_STORAGE_CONNECTION_STRING", "")
                 if storage_cs and "REPLACE_ME" not in storage_cs:
                     upload_blob_backup(storage_cs, os.environ.get("AZURE_BACKUP_CONTAINER", "pi-backups"), backup_file)
                 last_backup = now

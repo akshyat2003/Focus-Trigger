@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from azure_sync_worker import collect_minimized_telemetry, create_verified_backup
+from azure_sync_worker import collect_full_snapshot, collect_minimized_telemetry, create_verified_backup
 
 
 class AzureSyncWorkerTests(unittest.TestCase):
@@ -38,6 +38,27 @@ class AzureSyncWorkerTests(unittest.TestCase):
             out = create_verified_backup(db_path, backup_dir, keep_daily=7)
             self.assertTrue(out.exists())
             self.assertTrue(out.name.endswith(".db.gz"))
+
+    def test_collect_full_snapshot_excludes_secrets(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "test.db"
+            conn = sqlite3.connect(db_path)
+            conn.execute("CREATE TABLE students (id TEXT PRIMARY KEY, code TEXT, display_name TEXT)")
+            conn.execute("INSERT INTO students VALUES ('s1', 'STU-1001', 'Asha Rao')")
+            conn.execute(
+                "CREATE TABLE readers (id TEXT PRIMARY KEY, zone_id TEXT, label TEXT, status TEXT, "
+                "firmware_version TEXT, last_heartbeat_at TEXT, last_tap_at TEXT, boot_id TEXT, secret_hash TEXT)"
+            )
+            conn.execute(
+                "INSERT INTO readers VALUES ('r1', 'z1', 'Room 1', 'ACTIVE', '0.2.0', NULL, NULL, 'b1', 'SECRET_HASH')"
+            )
+            conn.commit()
+            conn.close()
+
+            snap = collect_full_snapshot(db_path)
+            self.assertEqual(len(snap["tables"]["students"]), 1)
+            self.assertEqual(snap["tables"]["students"][0]["display_name"], "Asha Rao")
+            self.assertNotIn("secret_hash", snap["tables"]["readers"][0])
 
 
 if __name__ == "__main__":
