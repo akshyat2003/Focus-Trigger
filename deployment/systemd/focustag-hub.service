@@ -1,0 +1,19 @@
+[Unit]
+Description=FocusTag Raspberry Pi Edge Hub (FastAPI)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=focustag
+Group=focustag
+WorkingDirectory=/opt/focustag/backend
+EnvironmentFile=/etc/focustag/focustag.env
+ExecStart=/opt/focustag/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 1
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

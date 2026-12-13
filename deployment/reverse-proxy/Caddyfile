@@ -1,0 +1,6 @@
+# Local LAN HTTPS/WSS reverse proxy for FocusTag Raspberry Pi 3B+
+# Bind only to the private campus LAN; never expose to WAN.
+:8443 {
+    tls /var/lib/focustag/tls/server.pem /var/lib/focustag/tls/server-key.pem
+    reverse_proxy 127.0.0.1:8000
+}

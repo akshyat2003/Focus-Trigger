@@ -48,6 +48,16 @@ jobs:
           cd firmware/esp32-reader
           pio test -e native
 
+  azure-sync-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Run Azure sync worker unit tests
+        run: python -m unittest discover -s azure/sync -p "test_*.py" -v
+
   backend:
     name: Hub backend (pytest)
     runs-on: ubuntu-latest

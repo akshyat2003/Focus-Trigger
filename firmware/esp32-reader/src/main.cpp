@@ -2,35 +2,53 @@
 
 #include <Arduino.h>
 #include <ArduinoJson.h>
+#include <Adafruit_PN532.h>
 #include <HTTPClient.h>
 #include <LittleFS.h>
+#include <SPI.h>
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
-#include <mbedtls/sha256.h>
 
 #include "board_config.h"
 #include "event_logic.h"
 #include "feedback.h"
 
-/**
- * Runtime configuration should be provisioned via LittleFS/Preferences or build-time
- * untracked secrets header—never commit real Wi-Fi passwords, reader tokens, or keys.
- */
+#if __has_include("secrets.h")
+#include "secrets.h"
+#else
+#include "secrets.example.h"
+#endif
+
 namespace {
 
 constexpr uint32_t HEARTBEAT_INTERVAL_MS = 30000;
+constexpr uint32_t WIFI_RECONNECT_INTERVAL_MS = 10000;
 constexpr uint64_t DEBOUNCE_WINDOW_MS = 1500;
-constexpr const char* FIRMWARE_VERSION = "0.1.0-phase1-skeleton";
+constexpr const char* FIRMWARE_VERSION = "0.2.0-spi";
+constexpr const char* OFFLINE_QUEUE_PATH = "/offline_queue.jsonl";
 
-const char* READER_ID = "reader-unprovisioned";
-const char* PI_BASE_URL = "https://10.42.0.10";
-const char* READER_TOKEN = "";
-const char* LOCAL_CA_CERT_PEM = "";
-
-focustag::ReaderEventLogic g_logic(READER_ID, DEBOUNCE_WINDOW_MS, 256);
+focustag::ReaderEventLogic g_logic(READER_ID, DEBOUNCE_WINDOW_MS, 100);
 focustag::FeedbackController g_feedback;
 HardwarePinMap g_pins;
+
+Adafruit_PN532* g_nfc = nullptr;
+bool g_nfc_ok = false;
 uint64_t g_last_heartbeat_ms = 0;
+uint64_t g_last_wifi_attempt_ms = 0;
+uint64_t g_next_retry_ms = 0;
+uint32_t g_tap_counter = 0;
+String g_boot_id;
+
+String uid_to_hex(const uint8_t* uid, uint8_t len) {
+    static const char hex[] = "0123456789ABCDEF";
+    String out;
+    out.reserve(len * 2);
+    for (uint8_t i = 0; i < len; ++i) {
+        out += hex[(uid[i] >> 4) & 0x0F];
+        out += hex[uid[i] & 0x0F];
+    }
+    return out;
+}
 
 void apply_feedback_outputs(const focustag::FeedbackOutputState& st) {
 #if HARDWARE_PINS_VERIFIED == 1
@@ -58,22 +76,59 @@ void apply_feedback_outputs(const focustag::FeedbackOutputState& st) {
 #endif
 }
 
-std::string sha256_hex(const uint8_t* data, size_t len) {
-    uint8_t digest[32];
-    mbedtls_sha256(data, len, digest, 0);
-    static const char hex[] = "0123456789abcdef";
-    std::string out;
-    out.reserve(64);
-    for (size_t i = 0; i < 32; ++i) {
-        out.push_back(hex[(digest[i] >> 4) & 0x0F]);
-        out.push_back(hex[digest[i] & 0x0F]);
+void save_offline_queue_to_flash() {
+    // Rewriting compact JSONL keeps bounded LittleFS state synchronized with memory queue.
+    File f = LittleFS.open(OFFLINE_QUEUE_PATH, FILE_WRITE);
+    if (!f) return;
+
+    std::vector<focustag::NfcTapEvent> snapshot;
+    focustag::NfcTapEvent ev;
+    while (g_logic.peek_offline(ev)) {
+        snapshot.push_back(ev);
+        g_logic.pop_offline();
     }
-    return out;
+    for (const auto& item : snapshot) {
+        JsonDocument doc;
+        doc["event_id"] = item.event_id;
+        doc["reader_id"] = item.reader_id;
+        doc["credential_ref"] = item.card_uid_hash;
+        doc["device_uptime_ms"] = item.device_uptime_ms;
+        String line;
+        serializeJson(doc, line);
+        f.println(line);
+        g_logic.enqueue_offline(item);
+    }
+    f.close();
 }
 
-bool post_json_tls(const char* path, const JsonDocument& doc) {
-    if (WiFi.status() != WL_CONNECTED || strlen(LOCAL_CA_CERT_PEM) == 0) {
-        return false;
+void load_offline_queue_from_flash() {
+    if (!LittleFS.exists(OFFLINE_QUEUE_PATH)) return;
+    File f = LittleFS.open(OFFLINE_QUEUE_PATH, FILE_READ);
+    if (!f) return;
+
+    while (f.available()) {
+        String line = f.readStringUntil('\n');
+        line.trim();
+        if (line.isEmpty()) continue;
+        JsonDocument doc;
+        if (deserializeJson(doc, line) == DeserializationError::Ok) {
+            focustag::NfcTapEvent ev;
+            ev.event_id = doc["event_id"] | "";
+            ev.reader_id = doc["reader_id"] | READER_ID;
+            ev.card_uid_hash = doc["credential_ref"] | "";
+            ev.device_uptime_ms = doc["device_uptime_ms"] | 0ULL;
+            ev.is_offline_replay = true;
+            if (!ev.event_id.empty() && !ev.card_uid_hash.empty()) {
+                g_logic.enqueue_offline(ev);
+            }
+        }
+    }
+    f.close();
+}
+
+int post_json_tls(const char* path, const JsonDocument& doc, String& out_response) {
+    if (WiFi.status() != WL_CONNECTED || strstr(LOCAL_CA_CERT_PEM, "REPLACE_WITH") != nullptr) {
+        return -1;
     }
 
     WiFiClientSecure client;
@@ -83,46 +138,116 @@ bool post_json_tls(const char* path, const JsonDocument& doc) {
     HTTPClient http;
     String url = String(PI_BASE_URL) + path;
     if (!http.begin(client, url)) {
-        return false;
+        return -1;
     }
 
+    http.setTimeout(4000);
     http.addHeader("Content-Type", "application/json");
+    http.addHeader("X-Reader-Id", READER_ID);
     http.addHeader("Authorization", String("Bearer ") + READER_TOKEN);
 
     String payload;
     serializeJson(doc, payload);
     int code = http.POST(payload);
+    if (code > 0) {
+        out_response = http.getString();
+    }
     http.end();
+    return code;
+}
 
-    return code >= 200 && code < 300;
+bool is_tap_accepted(int http_code, const String& response_body) {
+    if (http_code < 200 || http_code >= 300) {
+        return false;
+    }
+    JsonDocument resp;
+    if (deserializeJson(resp, response_body) != DeserializationError::Ok) {
+        return false;
+    }
+    const char* result = resp["result"] | "";
+    return strcmp(result, "ACCEPTED") == 0;
 }
 
 void send_heartbeat(uint64_t now_ms) {
     JsonDocument doc;
     doc["reader_id"] = READER_ID;
     doc["firmware_version"] = FIRMWARE_VERSION;
-    doc["hardware_verified"] = (HARDWARE_PINS_VERIFIED == 1);
-    doc["uptime_ms"] = now_ms;
-    doc["offline_queue_depth"] = g_logic.queue_size();
-    post_json_tls("/api/v1/readers/heartbeat", doc);
+    doc["uptime_s"] = static_cast<uint64_t>(now_ms / 1000ULL);
+    doc["rssi"] = WiFi.RSSI();
+    doc["nfc_ok"] = g_nfc_ok;
+    doc["queue_depth"] = static_cast<uint32_t>(g_logic.queue_size());
+    doc["free_heap"] = ESP.getFreeHeap();
+    doc["ip"] = WiFi.localIP().toString();
+    doc["boot_id"] = g_boot_id;
+
+    String resp;
+    post_json_tls("/api/v1/readers/heartbeat", doc, resp);
 }
 
-void flush_offline_queue() {
+void flush_offline_queue(uint64_t now_ms) {
+    if (now_ms < g_next_retry_ms || g_logic.queue_size() == 0) {
+        return;
+    }
+
     focustag::NfcTapEvent pending;
+    bool changed = false;
     while (g_logic.peek_offline(pending)) {
         JsonDocument doc;
         doc["event_id"] = pending.event_id;
         doc["reader_id"] = pending.reader_id;
-        doc["card_uid_hash"] = pending.card_uid_hash;
-        doc["device_uptime_ms"] = pending.device_uptime_ms;
-        doc["is_offline_replay"] = true;
-        if (post_json_tls("/api/v1/nfc/events", doc)) {
+        doc["credential_ref"] = pending.card_uid_hash;
+        doc["firmware_version"] = FIRMWARE_VERSION;
+        doc["counter"] = ++g_tap_counter;
+        doc["boot_id"] = g_boot_id;
+        doc["offline_queued"] = true;
+
+        String resp;
+        int code = post_json_tls("/api/v1/readers/events", doc, resp);
+        if (code >= 200 && code < 500) {
+            // 2xx accepted/duplicate or 4xx permanent rejection: remove from queue.
             g_logic.pop_offline();
+            changed = true;
         } else {
-            g_logic.mark_oldest_attempt(millis());
+            g_logic.mark_oldest_attempt(now_ms);
+            g_next_retry_ms = now_ms + focustag::ReaderEventLogic::compute_backoff_ms(
+                pending.attempt_count + 1, 1000, 30000
+            );
             break;
         }
     }
+
+    if (changed) {
+        save_offline_queue_to_flash();
+    }
+}
+
+void ensure_wifi(uint64_t now_ms) {
+    if (WiFi.status() == WL_CONNECTED) return;
+    if (now_ms - g_last_wifi_attempt_ms < WIFI_RECONNECT_INTERVAL_MS) return;
+
+    g_last_wifi_attempt_ms = now_ms;
+    WiFi.mode(WIFI_STA);
+    WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+}
+
+void init_nfc_spi() {
+#if HARDWARE_PINS_VERIFIED == 1 && NFC_INTERFACE_MODE == 2
+    SPI.begin(g_pins.sck, g_pins.miso, g_pins.mosi, g_pins.ss);
+    g_nfc = new Adafruit_PN532(g_pins.ss, &SPI);
+    g_nfc->begin();
+
+    uint32_t versiondata = g_nfc->getFirmwareVersion();
+    if (versiondata) {
+        g_nfc->SAMConfig();
+        g_nfc_ok = true;
+        Serial.printf("[NFC] PN532 detected, fw=0x%08X\n", versiondata);
+    } else {
+        g_nfc_ok = false;
+        Serial.println("[ERROR] PN532 not detected on SPI bus.");
+    }
+#else
+    Serial.println("[WARN] HARDWARE_PINS_VERIFIED=0: NFC SPI bus & LED/buzzer pins disabled.");
+#endif
 }
 
 }  // namespace
@@ -130,15 +255,20 @@ void flush_offline_queue() {
 void setup() {
     Serial.begin(115200);
     LittleFS.begin(true);
+    load_offline_queue_from_flash();
+
+    uint64_t chip_mac = ESP.getEfuseMac();
+    g_boot_id = String((uint32_t)(chip_mac >> 32), HEX) + String((uint32_t)chip_mac, HEX);
 
 #if HARDWARE_PINS_VERIFIED == 1
     if (g_pins.led_green != PIN_UNVERIFIED) pinMode(g_pins.led_green, OUTPUT);
     if (g_pins.led_red != PIN_UNVERIFIED) pinMode(g_pins.led_red, OUTPUT);
     if (g_pins.buzzer != PIN_UNVERIFIED) pinMode(g_pins.buzzer, OUTPUT);
     apply_feedback_outputs({});
-#else
-    Serial.println("[WARN] HARDWARE_PINS_VERIFIED=0: NFC bus & LED/buzzer pins disabled until post-build inspection.");
 #endif
+
+    init_nfc_spi();
+    ensure_wifi(millis());
 }
 
 void loop() {
@@ -147,16 +277,49 @@ void loop() {
     g_feedback.update(now_ms);
     apply_feedback_outputs(g_feedback.state());
 
+    ensure_wifi(now_ms);
+
     if (now_ms - g_last_heartbeat_ms >= HEARTBEAT_INTERVAL_MS) {
         g_last_heartbeat_ms = now_ms;
         send_heartbeat(now_ms);
     }
 
-    flush_offline_queue();
+    flush_offline_queue(now_ms);
 
-    // NFC polling hook: enabled once HARDWARE_PINS_VERIFIED == 1 and board_config.h is populated.
-    // On live tap HTTP 2xx -> g_feedback.trigger_success(now_ms) (Green LED + 1 beep).
-    // On tap rejection/failure -> g_feedback.trigger_failure(now_ms) (Red LED + 2 beeps).
+    if (g_nfc_ok && g_nfc != nullptr) {
+        uint8_t uid[7] = {0};
+        uint8_t uid_len = 0;
+        if (g_nfc->readPassiveTargetID(PN532_MIFARE_ISO14443A, uid, &uid_len, 40)) {
+            String hex_uid = uid_to_hex(uid, uid_len);
+            focustag::NfcTapEvent ev;
+            if (g_logic.on_card_detected(hex_uid.c_str(), now_ms, ev)) {
+                JsonDocument doc;
+                doc["event_id"] = ev.event_id;
+                doc["reader_id"] = ev.reader_id;
+                doc["credential_ref"] = ev.card_uid_hash;
+                doc["firmware_version"] = FIRMWARE_VERSION;
+                doc["counter"] = ++g_tap_counter;
+                doc["boot_id"] = g_boot_id;
+                doc["offline_queued"] = false;
+
+                String resp;
+                int code = post_json_tls("/api/v1/readers/events", doc, resp);
+                if (code < 0 || code >= 500) {
+                    // Pi unreachable or transient server error: persist offline and signal failure.
+                    g_logic.enqueue_offline(ev);
+                    save_offline_queue_to_flash();
+                    g_feedback.trigger_failure(now_ms);
+                } else if (is_tap_accepted(code, resp)) {
+                    g_feedback.trigger_success(now_ms);
+                } else {
+                    g_feedback.trigger_failure(now_ms);
+                }
+            }
+        } else {
+            g_logic.on_field_idle(now_ms);
+        }
+    }
+
     delay(20);
 }
 

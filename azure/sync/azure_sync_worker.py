@@ -1,0 +1,183 @@
+"""Azure IoT Hub telemetry and Blob Storage backup worker for FocusTag Pi Hub.
+
+Reads minimized aggregate telemetry from the local SQLite database (read-only)
+and performs daily integrity-checked SQLite backups to Azure Blob Storage.
+Internet or Azure outages never block or mutate local campus operations.
+"""
+from __future__ import annotations
+
+import gzip
+import json
+import logging
+import os
+import sqlite3
+import time
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+log = logging.getLogger("focustag.azure_sync")
+
+
+def utc_now_iso() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def collect_minimized_telemetry(db_path: Path) -> dict[str, Any]:
+    """Read aggregate reader/presence counts from SQLite without PII or raw UIDs."""
+    payload: dict[str, Any] = {
+        "schema_version": "1.0",
+        "event_id": f"tel-{uuid.uuid4()}",
+        "source_type": "PI_GATEWAY_SUMMARY",
+        "pi_commit_time": utc_now_iso(),
+        "readers_total": 0,
+        "active_sessions": 0,
+    }
+    if not db_path.exists():
+        payload["db_present"] = False
+        return payload
+
+    payload["db_present"] = True
+    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=5.0)
+    try:
+        cur = conn.cursor()
+        tables = {row[0] for row in cur.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if "readers" in tables:
+            payload["readers_total"] = cur.execute("SELECT COUNT(*) FROM readers").fetchone()[0]
+        if "presence_sessions" in tables:
+            payload["active_sessions"] = cur.execute(
+                "SELECT COUNT(*) FROM presence_sessions WHERE status = 'ACTIVE'"
+            ).fetchone()[0]
+    finally:
+        conn.close()
+    return payload
+
+
+def create_verified_backup(
+    db_path: Path,
+    backup_dir: Path,
+    fernet_key: str | None = None,
+    keep_daily: int = 7,
+) -> Path:
+    """Create a consistent SQLite backup, verify integrity, compress, and optionally encrypt."""
+    if not db_path.exists():
+        raise FileNotFoundError(f"Database not found: {db_path}")
+
+    backup_dir.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    raw_backup = backup_dir / f"focustag-{stamp}.db"
+
+    src = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=10.0)
+    dst = sqlite3.connect(str(raw_backup))
+    try:
+        src.backup(dst)
+        check = dst.execute("PRAGMA integrity_check").fetchone()
+        if not check or check[0] != "ok":
+            raise RuntimeError(f"SQLite integrity_check failed: {check}")
+    finally:
+        dst.close()
+        src.close()
+
+    gz_path = backup_dir / f"focustag-{stamp}.db.gz"
+    with raw_backup.open("rb") as f_in, gzip.open(gz_path, "wb") as f_out:
+        f_out.write(f_in.read())
+    raw_backup.unlink(missing_ok=True)
+
+    final_path = gz_path
+    if fernet_key and fernet_key != "REPLACE_ME":
+        from cryptography.fernet import Fernet
+
+        enc_path = backup_dir / f"focustag-{stamp}.db.gz.enc"
+        token = Fernet(fernet_key.encode()).encrypt(gz_path.read_bytes())
+        enc_path.write_bytes(token)
+        gz_path.unlink(missing_ok=True)
+        final_path = enc_path
+
+    # Retain at least `keep_daily` most recent local backups.
+    existing = sorted(backup_dir.glob("focustag-*.db.gz*"), reverse=True)
+    for stale in existing[keep_daily:]:
+        stale.unlink(missing_ok=True)
+
+    return final_path
+
+
+def send_iothub_telemetry(conn_str: str, payload: dict[str, Any]) -> None:
+    from azure.iot.device import IoTHubDeviceClient, Message
+
+    client = IoTHubDeviceClient.create_from_connection_string(conn_str)
+    client.connect()
+    try:
+        msg = Message(json.dumps(payload), content_encoding="utf-8", content_type="application/json")
+        client.send_message(msg)
+    finally:
+        client.shutdown()
+
+
+def upload_blob_backup(storage_conn_str: str, container: str, file_path: Path) -> None:
+    from azure.storage.blob import BlobServiceClient
+
+    service = BlobServiceClient.from_connection_string(storage_conn_str)
+    blob = service.get_blob_client(container=container, blob=file_path.name)
+    with file_path.open("rb") as data:
+        blob.upload_blob(data, overwrite=True)
+
+
+def run_once(env: dict[str, str] | None = None) -> dict[str, Any]:
+    cfg = env or os.environ
+    db_path = Path(cfg.get("FOCUSTAG_DB_PATH", "/var/lib/focustag/focustag.db"))
+    backup_dir = Path(cfg.get("FOCUSTAG_BACKUP_DIR", "/var/lib/focustag/backups"))
+    iothub_cs = cfg.get("AZURE_IOTHUB_DEVICE_CONNECTION_STRING", "")
+    storage_cs = cfg.get("AZURE_STORAGE_CONNECTION_STRING", "")
+    container = cfg.get("AZURE_BACKUP_CONTAINER", "pi-backups")
+    fernet_key = cfg.get("FOCUSTAG_BACKUP_FERNET_KEY")
+
+    telemetry = collect_minimized_telemetry(db_path)
+    result: dict[str, Any] = {"telemetry_sent": False, "backup_uploaded": False}
+
+    if iothub_cs and "REPLACE_ME" not in iothub_cs:
+        send_iothub_telemetry(iothub_cs, telemetry)
+        result["telemetry_sent"] = True
+
+    if db_path.exists():
+        backup_file = create_verified_backup(db_path, backup_dir, fernet_key=fernet_key)
+        result["backup_file"] = str(backup_file)
+        if storage_cs and "REPLACE_ME" not in storage_cs:
+            upload_blob_backup(storage_cs, container, backup_file)
+            result["backup_uploaded"] = True
+
+    return result
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    sync_interval = int(os.environ.get("AZURE_SYNC_INTERVAL_S", "60"))
+    backup_interval = int(os.environ.get("AZURE_BACKUP_INTERVAL_S", "86400"))
+    last_backup = 0.0
+
+    while True:
+        now = time.monotonic()
+        try:
+            db_path = Path(os.environ.get("FOCUSTAG_DB_PATH", "/var/lib/focustag/focustag.db"))
+            iothub_cs = os.environ.get("AZURE_IOTHUB_DEVICE_CONNECTION_STRING", "")
+            if iothub_cs and "REPLACE_ME" not in iothub_cs:
+                send_iothub_telemetry(iothub_cs, collect_minimized_telemetry(db_path))
+
+            if now - last_backup >= backup_interval and db_path.exists():
+                backup_dir = Path(os.environ.get("FOCUSTAG_BACKUP_DIR", "/var/lib/focustag/backups"))
+                backup_file = create_verified_backup(
+                    db_path,
+                    backup_dir,
+                    fernet_key=os.environ.get("FOCUSTAG_BACKUP_FERNET_KEY"),
+                )
+                storage_cs = os.environ.get("AZURE_STORAGE_CONNECTION_STRING", "")
+                if storage_cs and "REPLACE_ME" not in storage_cs:
+                    upload_blob_backup(storage_cs, os.environ.get("AZURE_BACKUP_CONTAINER", "pi-backups"), backup_file)
+                last_backup = now
+        except Exception as exc:  # noqa: BLE001
+            log.warning("Azure sync/backup cycle failed (local core unaffected): %s", exc)
+        time.sleep(sync_interval)
+
+
+if __name__ == "__main__":
+    main()

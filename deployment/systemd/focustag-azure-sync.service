@@ -1,0 +1,19 @@
+[Unit]
+Description=FocusTag Azure IoT Hub & Blob Backup Sync Worker
+After=network-online.target focustag-hub.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=focustag
+Group=focustag
+WorkingDirectory=/opt/focustag/azure/sync
+EnvironmentFile=/etc/focustag/focustag.env
+ExecStart=/opt/focustag/.venv/bin/python azure_sync_worker.py
+Restart=always
+RestartSec=15
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
