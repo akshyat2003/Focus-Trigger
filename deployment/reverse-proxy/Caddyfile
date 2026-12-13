@@ -1,8 +1,14 @@
 # Local LAN HTTPS/WSS reverse proxy for FocusTag Raspberry Pi 3B+
-# Bind only to the private campus LAN; never expose to WAN.
+# Only serve requests addressed to the configured domain; block raw IP access.
 
 http://:80 {
-    redir https://{host}:8443{uri} permanent
+    @allowed_http host hub.focustriggerautomation.com
+    handle @allowed_http {
+        redir https://hub.focustriggerautomation.com:8443{uri} permanent
+    }
+    handle {
+        respond "Access denied. Use https://hub.focustriggerautomation.com:8443" 403
+    }
 }
 
 :8443 {
@@ -21,5 +27,11 @@ http://:80 {
         max_size 2MB
     }
 
-    reverse_proxy 127.0.0.1:8000
+    @allowed_https host hub.focustriggerautomation.com
+    handle @allowed_https {
+        reverse_proxy 127.0.0.1:8000
+    }
+    handle {
+        respond "Access denied. Use https://hub.focustriggerautomation.com:8443" 403
+    }
 }
