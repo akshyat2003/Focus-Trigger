@@ -5,6 +5,7 @@ import { api, ApiError, type Role } from "./api";
 import { useLiveUpdates } from "./live";
 import { CLOUD, hubStatus, signOut } from "./cloud";
 import { AuthContext, label, Loading, Time, useTick } from "./ui";
+import { AmbientNetworkCanvas } from "./components/AmbientNetworkCanvas";
 import { Login } from "./pages/Login";
 import { OverviewPage } from "./pages/Overview";
 import { LiveZones, ZoneDetail } from "./pages/LiveZones";
@@ -123,6 +124,7 @@ export function App() {
     <AuthContext.Provider value={{ user, logout }}>
       <div className="shell">
         <nav className="side">
+          <AmbientNetworkCanvas variant="rail" />
           <div className="brand">
             FocusTag
             <small>Campus hub admin</small>
