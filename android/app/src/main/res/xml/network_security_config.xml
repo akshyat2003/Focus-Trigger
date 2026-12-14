@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Trust ONLY the site's private CA for all connections; no cleartext.
-     The Pi certificate must include its LAN IP / hostname as a SAN. -->
+<!-- Trust the site's private CA and system CAs (for Cloudflare Tunnel HTTPS); no cleartext. -->
 <network-security-config>
     <base-config cleartextTrafficPermitted="false">
         <trust-anchors>
             <certificates src="@raw/focustag_ca" />
+            <certificates src="system" />
         </trust-anchors>
     </base-config>
 </network-security-config>
