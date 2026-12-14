@@ -1,5 +1,14 @@
 package com.focustag.app.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.QrCodeScanner
+import com.focustag.app.data.remote.EnrollLink
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
+import com.google.zxing.client.android.Intents
+import androidx.compose.material3.Icon
+import androidx.compose.foundation.layout.width
 import android.content.pm.PackageManager
 import android.text.format.DateUtils
 import androidx.compose.animation.animateColorAsState
@@ -92,7 +101,8 @@ fun ConsentScreen(onAccept: () -> Unit) {
                 Bullet("The list of installed app names, so staff can choose what a room allows.")
             }
             Card("WHAT IT NEVER COLLECTS") {
-                Bullet("GPS location, contacts, message content, browsing history, photos, camera or microphone.")
+                Bullet("GPS location, contacts, message content, browsing history, photos or microphone.")
+                Bullet("The camera is used only while you scan the pairing QR code. Nothing it sees is saved or sent.")
                 Bullet("Which apps you tried to open during a session stays on this phone.")
             }
             Button(
@@ -113,6 +123,21 @@ fun EnrollScreen(app: FocusTagApp, prefill: Pair<String, String?>?) {
     var message by remember { mutableStateOf<String?>(null) }
     var testResult by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    val scanner = rememberLauncherForActivityResult(ScanContract()) { result ->
+        val parsed = EnrollLink.parse(result.contents)
+        when {
+            parsed != null -> {
+                server = parsed.server
+                parsed.code?.let { code = it }
+                message = null
+                testResult = if (parsed.code != null) "QR code scanned. Check the details, then tap Pair phone."
+                else "Scanned the hub address. Type the pairing code."
+            }
+            result.contents != null -> message = "That QR code is not a FocusTag pairing code. Scan the code shown in the dashboard."
+            result.originalIntent?.hasExtra(Intents.Scan.MISSING_CAMERA_PERMISSION) == true ->
+                message = "Camera permission is needed to scan. You can type the hub address and code instead."
+        }
+    }
 
     FunkyStage {
         Column(
@@ -121,7 +146,25 @@ fun EnrollScreen(app: FocusTagApp, prefill: Pair<String, String?>?) {
         ) {
             ClassroomTopBar(title = "Pair this phone")
             Card {
-                Text("Scan the enrollment QR your administrator shows you with the camera, or type the details below.")
+                Text("Scan the pairing QR code your administrator shows you, or type the details below.")
+                Button(
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    onClick = {
+                        scanner.launch(
+                            ScanOptions()
+                                .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                                .setPrompt("Point the camera at the pairing QR code")
+                                .setBeepEnabled(false)
+                                .setOrientationLocked(false)
+                        )
+                    },
+                ) {
+                    Icon(Icons.Filled.QrCodeScanner, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Scan QR code")
+                }
                 OutlinedTextField(
                     value = server, onValueChange = { server = it }, singleLine = true,
                     label = { Text("FocusTag hub address") },

@@ -69,8 +69,10 @@ Either:
 - **Locally:** copy the Pi's `ca.pem` to `android/app/src/main/res/raw/focustag_ca.pem` and
   run `cd android && ./gradlew assembleDebug`.
 
-Install the APK, create a pairing code in the dashboard (**Enrollment**), and scan it with
-the phone camera, or type the code and `https://<PI_IP>:8443` into the app. Then test NFC tap
+Install the APK, create a pairing code in the dashboard (**Enrollment**), and tap **Scan QR
+code** in the app (it asks for camera permission once; the camera is used only while
+scanning). Scanning with the phone's own camera app also works, or type the code and
+`https://<PI_IP>:8443` into the app. Then test NFC tap
 and policy sync. The pairing screen shows the first bytes of the CA the app trusts; they
 must match the fingerprint `sudo focustag pairing-check` prints.
 

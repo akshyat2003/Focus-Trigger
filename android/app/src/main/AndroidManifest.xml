@@ -50,6 +50,11 @@
             android:turnScreenOn="true"
             android:theme="@style/Theme.FocusTag" />
 
+        <!-- QR scanner from zxing-android-embedded; portrait as well as landscape. -->
+        <activity
+            android:name="com.journeyapps.barcodescanner.CaptureActivity"
+            android:screenOrientation="fullSensor"
+            tools:replace="screenOrientation" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

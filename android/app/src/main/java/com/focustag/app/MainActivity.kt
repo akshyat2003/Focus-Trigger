@@ -33,6 +33,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.focustag.app.data.receiver.PendingEnrollment
+import com.focustag.app.data.remote.EnrollLink
 import com.focustag.app.domain.Capabilities
 import com.focustag.app.domain.EnforcementCoordinatorHub
 import com.focustag.app.ui.AppsScreen
@@ -81,10 +82,7 @@ class MainActivity : ComponentActivity() {
     /** focustag://enroll?server=https%3A%2F%2F192.168.50.10%3A8443&code=ABCD-EFGH-JKLM */
     private fun readEnrollLink(intent: Intent?) {
         val data: Uri = intent?.data ?: return
-        if (data.scheme == "focustag" && data.host == "enroll") {
-            val server = data.getQueryParameter("server") ?: return
-            prefill.value = server to data.getQueryParameter("code")
-        }
+        EnrollLink.parse(data.toString())?.let { prefill.value = it.server to it.code }
     }
 
     private companion object {
