@@ -15,6 +15,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -28,7 +29,9 @@ fun AcsRequiredGate(
     title: String = "Turn on Accessibility",
     body: String = "One switch. Then come back and tap the door.",
     buttonLabel: String = "Open settings",
-    settingsAction: String = Settings.ACTION_ACCESSIBILITY_SETTINGS
+    settingsAction: String = Settings.ACTION_ACCESSIBILITY_SETTINGS,
+    eyebrow: String = "ROOM CHECK",
+    onBack: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     Box(
@@ -48,7 +51,7 @@ fun AcsRequiredGate(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.padding(28.dp)
             ) {
-                Text("ROOM CHECK", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold)
+                Text(eyebrow, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(12.dp))
                 Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(8.dp))
@@ -59,6 +62,10 @@ fun AcsRequiredGate(
                     modifier = Modifier.fillMaxWidth().height(52.dp),
                     shape = RoundedCornerShape(16.dp)
                 ) { Text(buttonLabel) }
+                if (onBack != null) {
+                    Spacer(Modifier.height(8.dp))
+                    TextButton(onClick = onBack) { Text("Back") }
+                }
             }
         }
     }

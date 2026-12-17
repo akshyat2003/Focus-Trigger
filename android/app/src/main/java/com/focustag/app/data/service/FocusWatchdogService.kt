@@ -15,6 +15,8 @@ import androidx.core.app.ServiceCompat
 import com.focustag.app.FocusTagApp
 import com.focustag.app.MainActivity
 import com.focustag.app.R
+import com.focustag.app.data.repository.EnforcementRepository
+import com.focustag.app.personal.PersonalMode
 
 /**
  * Foreground watchdog while a class session is armed.
@@ -68,17 +70,24 @@ class FocusWatchdogService : Service() {
 
     private fun ensureChannel() {
         val manager = getSystemService(NotificationManager::class.java) ?: return
-        if (manager.getNotificationChannel(CHANNEL_ID) != null) return
+        // Re-created every time so an existing channel picks up the current name.
         manager.createNotificationChannel(
             NotificationChannel(
                 CHANNEL_ID,
-                "Classroom session",
+                "Focus session",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "Keeps FocusTag alive while class is in session"
+                description = "Keeps FocusTag alive while a focus session is on"
                 setShowBadge(false)
             }
         )
+    }
+
+    /** Personal session (own tag) vs. organization room session, for the notification text. */
+    private fun isPersonalSession(): Boolean {
+        val owner = FocusTagAccessibilityService.sessionState.get().ownerUserId
+            ?: runCatching { EnforcementRepository(applicationContext, "").getDeviceEnforcementOwnerId() }.getOrNull()
+        return owner == PersonalMode.OWNER_ID
     }
 
     private fun buildNotification(): Notification {
@@ -90,8 +99,8 @@ class FocusWatchdogService : Service() {
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_focustag)
-            .setContentTitle("Focus on")
-            .setContentText("Classroom lock is active")
+            .setContentTitle(if (isPersonalSession()) "Focus mode on" else "Focus on")
+            .setContentText(if (isPersonalSession()) "Tap your FocusTag to unlock your apps" else "Classroom lock is active")
             .setOngoing(true)
             .setSilent(true)
             .setContentIntent(launch)

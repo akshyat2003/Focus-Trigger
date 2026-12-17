@@ -68,8 +68,14 @@ open class EnforcementCoordinator(
     /**
      * @param zoneId the zone the Pi checked the student into (was: tagId)
      * @param zoneBlocked the zone policy's package list (was: classBlocked)
+     * @param exact personal mode: block exactly [zoneBlocked] instead of the
+     *   classroom rules (RESTRICTED always blocked). Organization calls leave it false.
      */
-    open suspend fun startEnforcement(zoneId: String? = null, zoneBlocked: Set<String> = emptySet()) = globalMutex.withLock {
+    open suspend fun startEnforcement(
+        zoneId: String? = null,
+        zoneBlocked: Set<String> = emptySet(),
+        exact: Boolean = false,
+    ) = globalMutex.withLock {
         Log.d(TAG, "Starting enforcement for zone $zoneId")
 
         // Check for device owner conflict
@@ -82,7 +88,8 @@ open class EnforcementCoordinator(
 
         // 1. Resolve policy (same PolicyEngine as the classroom app)
         val apps = inventoryRepository.getInstalledApps()
-        val resolvedPolicies = PolicyEngine.resolveList(apps, zoneBlocked)
+        val resolvedPolicies = if (exact) PolicyEngine.resolveExactList(apps, zoneBlocked)
+        else PolicyEngine.resolveList(apps, zoneBlocked)
 
         // 2. Create immutable snapshot
         val snapshot = EnforcementSnapshot(
