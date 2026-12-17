@@ -9,6 +9,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- Personal mode: the user's own tag locks / unlocks. Organization mode works without NFC. -->
+    <uses-permission android:name="android.permission.NFC" />
+    <uses-feature android:name="android.hardware.nfc" android:required="false" />
 
     <!-- Package visibility: launchable apps only (what the policy engine resolves).
          Avoids QUERY_ALL_PACKAGES. Identifiers only leave the phone (PRD 15.3). -->
@@ -68,13 +71,20 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- Activation is the Pi hub, not a phone-side tag. The only deep
-                 link is the enrollment QR: focustag://enroll?server=...&code=... -->
+            <!-- Organization mode: activation is the Pi hub, not a phone-side tag.
+                 Its only deep link is the enrollment QR: focustag://enroll?server=...&code=... -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="focustag" android:host="enroll" />
+            </intent-filter>
+            <!-- Personal mode: tapping the user's own tag (focustag://tag?k=...,
+                 written at registration) opens FocusTag and toggles the lock. -->
+            <intent-filter>
+                <action android:name="android.nfc.action.NDEF_DISCOVERED" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="focustag" android:host="tag" />
             </intent-filter>
         </activity>
 
@@ -140,7 +150,7 @@
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Keep room focus enforcement and the campus hub connection alive while a student is checked in to a zone" />
+                android:value="Keep focus enforcement (and, in organization mode, the campus hub connection) alive while a focus session is active" />
         </service>
 
         <!-- Android 10+ QR provisioning handshake for school-owned (Device Owner) phones. -->

@@ -109,6 +109,47 @@ adb shell dpm set-device-owner com.focustag.app/.data.receiver.FocusDeviceAdminR
    read-only list of what is closed right now. **Help** shows diagnostics and a
    support code. There is no on/off switch.
 
+## Personal mode (individual buyers)
+
+On first launch the app asks **Organization** or **Personal**. Organization is
+everything above, unchanged. Personal is for someone who bought a FocusTag for
+themselves: no hub, no pairing, no dashboard.
+
+| | Organization | Personal |
+|---|---|---|
+| Starts / ends a session | Card tap on a zone reader → signed `APPLY_POLICY` from the Pi | Tap **your own NFC tag** on the phone (any NFC sticker, fob or card) |
+| What is locked | Zone policy from the dashboard (RESTRICTED always blocked) | Exactly the apps the user ticks, plus Settings; installers, file managers and message apps are always locked (same strategy as org) |
+| Where analytics go | Pi + dashboard | **Phone only** – Insights tab (today, 7-day chart, streak, sessions, apps you reached for) |
+| Lost tag | Ask the admin | Emergency unlock after a 15-minute wait (logged in Insights) |
+
+How it works:
+
+1. **Choose Personal** → short notice (Accessibility + notification access, data stays on the phone).
+2. **Gates** – Accessibility, then notification access (same fail-closed gates as org).
+3. **Register the tag** – hold it to the phone. FocusTag writes
+   `focustag://tag?k=<random token>` plus an Android Application Record onto
+   blank (or already-FocusTag) tags, so a tap opens FocusTag even when it is
+   closed. Tags carrying someone else's data are never overwritten. Only salted
+   SHA-256 hashes of the tag UID and token are stored; a tap matches either, so
+   read-only tags (UID) and tags with random UIDs (token) both work.
+4. **Focus / Apps / Insights / Settings** tabs. Tap the tag to lock, tap again
+   to unlock. A different tag shows "That isn't your FocusTag". The app list,
+   tag and mode can't be changed while locked.
+
+Under the hood personal mode reuses the same `EnforcementCoordinator` +
+Accessibility strategy with owner id `personal` (org uses the enrolled device
+id, so the two can't both own the lock). The only engine change is
+`PolicyEngine.resolveExact` (block exactly the chosen list; FocusTag stays
+PROTECTED, dialer / home / emergency stay allowed), selected by
+`startEnforcement(..., exact = true)`; org calls are untouched. Code:
+`personal/` (store, controller, tag matching, NFC read/write, stats) and
+`ui/personal/PersonalScreens.kt`. Pure logic is unit-tested
+(`PersonalTagTest`, `FocusStatsTest`, `PolicyEngineExactTest`).
+
+Phones already enrolled with an organization (or that accepted the org notice
+before this version) go straight to Organization; the chooser only appears on
+fresh installs. Org screens before pairing have a "go back" link to the chooser.
+
 ## Testing without a phone
 
 `tools/sim_device.py` speaks the same protocol (enroll, HELLO, verify the

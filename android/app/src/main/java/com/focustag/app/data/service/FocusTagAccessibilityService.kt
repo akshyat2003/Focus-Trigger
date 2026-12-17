@@ -19,6 +19,7 @@ import com.focustag.app.domain.NotificationReplyGuard
 import com.focustag.app.domain.SessionLockStore
 import com.focustag.app.domain.UninstallBlockController
 import com.focustag.app.domain.UninstallGuard
+import com.focustag.app.personal.PersonalMode
 import java.util.concurrent.atomic.AtomicReference
 
 data class AccessibilitySessionState(
@@ -66,6 +67,17 @@ class FocusTagAccessibilityService : AccessibilityService() {
             "Plot twist: %s can wait until the bell.",
             "Caught. %s goes back in the bag."
         )
+        private val PERSONAL_LINES = listOf(
+            "%s can wait. You're in focus mode.",
+            "Nice try. %s stays locked until you tap your tag.",
+            "%s is on a break. You are not.",
+            "Caught. %s goes back in the drawer.",
+            "Future you says thanks for skipping %s."
+        )
+
+        private fun isPersonal(state: AccessibilitySessionState) = state.ownerUserId == PersonalMode.OWNER_ID
+        private fun titleFor(state: AccessibilitySessionState) = if (isPersonal(state)) "Back to focus" else "Back to class"
+        private fun linesFor(state: AccessibilitySessionState) = if (isPersonal(state)) PERSONAL_LINES else LINES
 
         fun updateSessionState(newState: AccessibilitySessionState) {
             val previous = sessionState.getAndSet(newState)
@@ -168,6 +180,11 @@ class FocusTagAccessibilityService : AccessibilityService() {
             }
             if (pkgName != lastAnalyticsPackage || (currentTime - lastAnalyticsTime) >= ANALYTICS_DEBOUNCE_MS) {
                 InterceptionLog.record(applicationContext, state.sessionId, pkgName)
+                if (isPersonal(state)) {
+                    // Personal Insights: counted on the phone only.
+                    val app = application as? FocusTagApp
+                    if (app != null && app.isUserUnlocked()) runCatching { app.personal.recordAttempt(pkgName) }
+                }
                 lastAnalyticsTime = currentTime
                 lastAnalyticsPackage = pkgName
             }
@@ -179,15 +196,17 @@ class FocusTagAccessibilityService : AccessibilityService() {
     }
 
     private fun showCaughtBanner(pkgName: String) {
+        val state = sessionState.get()
         val label = runCatching {
             packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkgName, 0)).toString()
         }.getOrDefault("That app")
-        val line = LINES.random().format(label)
+        val line = linesFor(state).random().format(label)
+        val title = titleFor(state)
         mainHandler.post {
             val wm = getSystemService(WINDOW_SERVICE) as WindowManager
             bannerView?.let { runCatching { wm.removeView(it) } }
             val view = TextView(this).apply {
-                text = "Back to class\n$line\n\nTap to open FocusTag"
+                text = "$title\n$line\n\nTap to open FocusTag"
                 setTextColor(Color.parseColor("#F6F1E8"))
                 textSize = 22f
                 gravity = Gravity.CENTER
@@ -218,19 +237,21 @@ class FocusTagAccessibilityService : AccessibilityService() {
     }
 
     private fun openFocusTag(pkgName: String) {
-        val line = LINES.random().format(
+        val state = sessionState.get()
+        val title = titleFor(state)
+        val line = linesFor(state).random().format(
             runCatching {
                 packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkgName, 0)).toString()
             }.getOrDefault("That app")
         )
         val intent = android.content.Intent(this, com.focustag.app.CaughtBannerActivity::class.java)
-            .putExtra("line", "Back to class\n$line")
+            .putExtra("line", "$title\n$line")
             .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP)
         runCatching { startActivity(intent) }
         val manager = getSystemService(NOTIFICATION_SERVICE) as android.app.NotificationManager
         if (android.os.Build.VERSION.SDK_INT >= 26) {
             manager.createNotificationChannel(
-                android.app.NotificationChannel("focus_return", "Back to class", android.app.NotificationManager.IMPORTANCE_HIGH)
+                android.app.NotificationChannel("focus_return", "Focus reminders", android.app.NotificationManager.IMPORTANCE_HIGH)
             )
         }
         val pending = android.app.PendingIntent.getActivity(
@@ -241,7 +262,7 @@ class FocusTagAccessibilityService : AccessibilityService() {
         )
         val notification = android.app.Notification.Builder(this, "focus_return")
             .setSmallIcon(android.R.drawable.ic_lock_idle_lock)
-            .setContentTitle("Back to class")
+            .setContentTitle(title)
             .setContentText("Tap to open FocusTag")
             .setContentIntent(pending)
             .setAutoCancel(true)

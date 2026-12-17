@@ -24,6 +24,7 @@ import com.focustag.app.domain.HubCommandProcessor
 import com.focustag.app.domain.SchoolOwnedPolicy
 import com.focustag.app.domain.SessionLockStore
 import com.focustag.app.domain.UninstallBlockController
+import com.focustag.app.personal.PersonalController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -38,6 +39,8 @@ class FocusTagApp : Application() {
     val api: ApiClient by lazy { ApiClient() }
     val processor: HubCommandProcessor by lazy { HubCommandProcessor(this, store) }
     val channel: CommandChannel by lazy { CommandChannel(this) }
+    /** Personal mode (own NFC tag, phone-only analytics). Credential storage: after first unlock. */
+    val personal: PersonalController by lazy { PersonalController(this, appScope) }
 
     /** SHA-256 of the site CA bundled in res/raw (the only CA the app trusts). */
     val caFingerprint: String? by lazy {

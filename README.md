@@ -6,7 +6,7 @@ Local-first campus focus-management and presence system with Azure cloud telemet
 - **Local Edge Authority:** Raspberry Pi 3B+ running FastAPI + SQLite (WAL mode).
 - **Physical Zone Readers:** ESP32 + PN532 NFC reader modules (SPI, PlatformIO / Arduino C++) with Green/Red LED + Buzzer tap feedback.
 - **Admin Console:** React + Vite + TypeScript dashboard (`dashboard/`).
-- **Student Endpoint:** Android Kotlin / Jetpack Compose app (`android/`).
+- **Student Endpoint:** Android Kotlin / Jetpack Compose app (`android/`). It also has a **Personal mode** for individual buyers: their own NFC tag locks and unlocks the apps they choose, with analytics kept on the phone (see `android/README.md`).
 - **Cloud Layer (Azure Only):** Azure IoT Hub (telemetry), Azure Blob Storage (encrypted archives & backups), and Azure Monitor / Log Analytics (`azure/`). Local campus operations remain independent of internet/Azure availability.
 
 ## Repository Structure

@@ -36,6 +36,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -74,7 +75,7 @@ import kotlinx.coroutines.launch
  * notification-access permissions (PRD 11.2, 15.3). Shown before anything else.
  */
 @Composable
-fun ConsentScreen(onAccept: () -> Unit) {
+fun ConsentScreen(onAccept: () -> Unit, onBack: (() -> Unit)? = null) {
     FunkyStage {
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
@@ -110,13 +111,18 @@ fun ConsentScreen(onAccept: () -> Unit) {
                 modifier = Modifier.fillMaxWidth().height(52.dp),
                 shape = RoundedCornerShape(16.dp)
             ) { Text("I understand and agree") }
+            if (onBack != null) {
+                TextButton(onClick = onBack, modifier = Modifier.fillMaxWidth()) {
+                    Text("Not from an organization? Go back")
+                }
+            }
         }
     }
 }
 
 // ------------------------------------------------------------------ enrollment
 @Composable
-fun EnrollScreen(app: FocusTagApp, prefill: Pair<String, String?>?) {
+fun EnrollScreen(app: FocusTagApp, prefill: Pair<String, String?>?, onBack: (() -> Unit)? = null) {
     var server by remember { mutableStateOf(prefill?.first ?: "") }
     var code by remember { mutableStateOf(prefill?.second ?: "") }
     var busy by remember { mutableStateOf(false) }
@@ -230,6 +236,11 @@ fun EnrollScreen(app: FocusTagApp, prefill: Pair<String, String?>?) {
                 }
             }
             message?.let { ErrorBanner(it) }
+            if (onBack != null) {
+                TextButton(enabled = !busy, onClick = onBack, modifier = Modifier.fillMaxWidth()) {
+                    Text("Using FocusTag for yourself? Go back")
+                }
+            }
         }
     }
 }
@@ -405,7 +416,7 @@ fun HelpScreen(app: FocusTagApp, enr: Enrollment, hub: HubState, cap: Capability
 
 // ------------------------------------------------------------------ bits
 @Composable
-private fun Card(eyebrow: String? = null, content: @Composable () -> Unit) {
+internal fun Card(eyebrow: String? = null, content: @Composable () -> Unit) {
     Surface(
         shape = RoundedCornerShape(24.dp),
         color = MaterialTheme.colorScheme.surface,
@@ -423,12 +434,12 @@ private fun Card(eyebrow: String? = null, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun Bullet(text: String) {
+internal fun Bullet(text: String) {
     Row { Text("•  ", color = MaterialTheme.colorScheme.primary); Text(text) }
 }
 
 @Composable
-private fun KV(k: String, v: String) {
+internal fun KV(k: String, v: String) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
         Text(k, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(0.42f))
         Text(v, modifier = Modifier.weight(0.58f))
